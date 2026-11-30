@@ -2,8 +2,7 @@
 import { useState, useEffect, useMemo, useCallback } from 'react'
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
-  ResponsiveContainer, Cell, PieChart, Pie, AreaChart, Area,
-  ScatterChart, Scatter, ZAxis,
+  ResponsiveContainer,
 } from 'recharts'
 import { CHART_ANIM } from '@/lib/chartTheme'
 import Header from '@/components/Header'
@@ -15,16 +14,8 @@ import CategoryFilter from '@/components/CategoryFilter'
 import { NO_FILTER, matchesLevels } from '@/lib/categories'
 import { fmt } from '@/lib/format'
 import InsightCharts from '@/components/InsightCharts'
+import CompareCharts from '@/components/CompareCharts'
 import { SEGMENTS, groupKeyFor, retailerIndex, spreadSummary } from '@/lib/insights'
-
-function renderGrafPieLabel({ name, value, cx, x, y }) {
-  const anchor = x > cx ? 'start' : 'end'
-  return (
-    <text x={x} y={y} textAnchor={anchor} dominantBaseline="central" fontSize={11} fontFamily="inherit" fill="var(--text)">
-      {name} ({value})
-    </text>
-  )
-}
 
 export default function GraferPage() {
   const [data, setData]       = useState([])
@@ -82,22 +73,6 @@ export default function GraferPage() {
     }
   }, [filtered, retailers])
 
-  // Chart 2: Cheapest retailer distribution (pie)
-  const cheapestDist = useMemo(() => {
-    const counts = {}
-    retailers.forEach(r => { counts[r.label] = 0 })
-    filtered.forEach(row => {
-      let min = Infinity, winner = null
-      retailers.forEach(r => {
-        if (row[r.key] != null && Number(row[r.key]) < min) {
-          min = Number(row[r.key]); winner = r.label
-        }
-      })
-      if (winner) counts[winner]++
-    })
-    return retailers.map(r => ({ name: r.label, value: counts[r.label], color: r.color })).filter(e => e.value > 0)
-  }, [filtered, retailers])
-
   // Chart 3: Top 10 products with biggest spread
   const topSpread = useMemo(() => {
     return filtered
@@ -126,22 +101,6 @@ export default function GraferPage() {
       })
       return result
     })
-  }, [filtered, retailers])
-
-  // Chart 5: Min vs Max scatter
-  const scatterData = useMemo(() => {
-    return filtered
-      .map(row => {
-        const prices = retailers.map(r => row[r.key]).filter(v => v != null).map(Number)
-        if (prices.length < 2) return null
-        return {
-          min: Math.min(...prices),
-          max: Math.max(...prices),
-          name: row.produkt,
-          spread: +(Math.max(...prices) - Math.min(...prices)).toFixed(2),
-        }
-      })
-      .filter(Boolean)
   }, [filtered, retailers])
 
   return (
@@ -228,31 +187,11 @@ export default function GraferPage() {
             hasSegments={segments.length > 1 && segment === 'alle'}
           />
 
-          <div className="chart-card">
-            <h3 className="chart-title">Billigst oftest</h3>
-            <p className="chart-desc">Hvilken kjede har lavest pris flest ganger</p>
-            <ResponsiveContainer width="100%" height={300}>
-              <PieChart margin={{ top: 10, right: 80, bottom: 10, left: 80 }}>
-                <Pie
-                  {...CHART_ANIM}
-                  data={cheapestDist}
-                  dataKey="value"
-                  nameKey="name"
-                  cx="50%"
-                  cy="50%"
-                  outerRadius={90}
-                  innerRadius={40}
-                  label={renderGrafPieLabel}
-                  labelLine={{ stroke: 'var(--text-faint)' }}
-                >
-                  {cheapestDist.map(e => (
-                    <Cell key={e.name} fill={e.color} />
-                  ))}
-                </Pie>
-                <Tooltip formatter={(v) => `${v} produkter`} />
-              </PieChart>
-            </ResponsiveContainer>
-          </div>
+          <CompareCharts
+            rows={filtered}
+            retailers={retailers}
+            hasSegments={segments.length > 1 && segment === 'alle'}
+          />
 
           {/* Coverage per category per retailer */}
           {coverageData.length > 0 && (
@@ -270,28 +209,6 @@ export default function GraferPage() {
                     <Bar {...CHART_ANIM} key={r.key} dataKey={`${r.key}Pct`} name={r.label} fill={r.color} radius={[2, 2, 0, 0]} opacity={0.8} />
                   ))}
                 </BarChart>
-              </ResponsiveContainer>
-            </div>
-          )}
-
-          {/* Min vs Max scatter */}
-          {scatterData.length > 0 && (
-            <div className="chart-card">
-              <h3 className="chart-title">Laveste vs. høyeste pris</h3>
-              <p className="chart-desc">Hvert punkt er et produkt — avstand fra linjen viser prisforskjell</p>
-              <ResponsiveContainer width="100%" height={300}>
-                <ScatterChart margin={{ top: 10, right: 10, left: 0, bottom: 5 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                  <XAxis type="number" dataKey="min" name="Laveste" tick={{ fontSize: 10, fontFamily: 'inherit' }} axisLine={false} tickLine={false} tickFormatter={v => `${v} kr`} />
-                  <YAxis type="number" dataKey="max" name="Høyeste" tick={{ fontSize: 10, fontFamily: 'inherit' }} axisLine={false} tickLine={false} width={55} tickFormatter={v => `${v} kr`} />
-                  <ZAxis type="number" dataKey="spread" range={[30, 200]} name="Spread" />
-                  <Tooltip
-                    formatter={(v, name) => [`${fmt(v)} kr`, name]}
-                    labelFormatter={(_, payload) => payload?.[0]?.payload?.name || ''}
-                    contentStyle={{ fontFamily: 'inherit', fontSize: '0.75rem' }}
-                  />
-                  <Scatter {...CHART_ANIM} data={scatterData} fill="var(--accent)" fillOpacity={0.4} stroke="var(--accent)" strokeWidth={1} />
-                </ScatterChart>
               </ResponsiveContainer>
             </div>
           )}
