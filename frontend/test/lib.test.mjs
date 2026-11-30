@@ -297,3 +297,30 @@ test('spreadSummary, median and groupKeyFor', () => {
   assert.equal(groupKeyFor({ kategori: 'Hud', niva1: 'Body', niva2: 'alle' }), 'niva2')
   assert.equal(groupKeyFor({ kategori: 'Hud', niva1: 'Body', niva2: 'Hand' }), 'niva3')
 })
+
+import { isKaro, cheapestShare, spreadBuckets } from '../lib/insights.js'
+
+test('cheapestShare splits ties and skips single-chain products', () => {
+  const rows = [
+    { a: 10, b: 12 },
+    { a: 20, b: 20, c: 25 },
+    { a: 30, b: 0, c: 29 }, // 0 kr is not a price
+    { c: 5 },
+  ]
+  const s = cheapestShare(rows, KEYS)
+  assert.equal(s.antall, 3)
+  assert.equal(Math.round(s.andel.a), 50) // 1 + 0.5 of 3
+  assert.equal(Math.round(s.andel.b), 17)
+  assert.equal(Math.round(s.andel.c), 33)
+  assert.deepEqual(cheapestShare([], KEYS), { antall: 0, andel: { a: 0, b: 0, c: 0 } })
+})
+
+test('spreadBuckets counts dearest vs cheapest gaps', () => {
+  const rows = [{ a: 100, b: 105 }, { a: 100, b: 110 }, { a: 100, b: 300 }, { a: 9 }]
+  const s = spreadBuckets(rows, KEYS)
+  assert.equal(s.antall, 3)
+  assert.equal(Math.round(s.medianPct), 10)
+  assert.deepEqual(s.grupper.map(g => g.antall), [1, 1, 0, 0, 1])
+  assert.equal(isKaro({ segment: 'Karo' }), true)
+  assert.equal(isKaro({ segment: 'Andre' }), false)
+})

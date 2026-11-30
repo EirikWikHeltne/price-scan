@@ -152,3 +152,53 @@ export function spreadSummary(rows, keys) {
   }
   return { antall: spreads.length, medianPct: median(spreads) }
 }
+
+// Karo mot alle andre produkter (egne merker og andre merker).
+export const isKaro = row => row?.segment === 'Karo'
+
+// Hvor ofte hver kjede har lavest pris: { antall, andel: { <kjede>: % } }.
+// Bare produkter med pris hos minst to kjeder teller. Deler flere kjeder
+// laveste pris, deles produktet likt mellom dem.
+export function cheapestShare(rows, keys) {
+  const counts = Object.fromEntries(keys.map(k => [k, 0]))
+  let antall = 0
+  for (const row of rows) {
+    const found = keys.map(k => [k, priceOf(row, k)]).filter(([, p]) => p !== null)
+    if (found.length < 2) continue
+    const min = Math.min(...found.map(f => f[1]))
+    const winners = found.filter(([, p]) => p === min)
+    for (const [k] of winners) counts[k] += 1 / winners.length
+    antall++
+  }
+  const andel = Object.fromEntries(keys.map(k => [k, antall ? counts[k] / antall * 100 : 0]))
+  return { antall, andel }
+}
+
+// Hvor mye dyrere den dyreste kjeden er enn den billigste, gruppert:
+// { antall, medianPct, grupper: [{ label, antall, andel }] }.
+export const SPREAD_BUCKETS = [
+  { label: 'Under 10 %', max: 10 },
+  { label: '10–25 %', max: 25 },
+  { label: '25–50 %', max: 50 },
+  { label: '50–100 %', max: 100 },
+  { label: 'Over 100 %', max: Infinity },
+]
+
+export function spreadBuckets(rows, keys) {
+  const spreads = []
+  for (const row of rows) {
+    const p = productPrices(row, keys)
+    if (p?.index) spreads.push((p.max / p.min - 1) * 100)
+  }
+  const counts = SPREAD_BUCKETS.map(() => 0)
+  for (const s of spreads) counts[SPREAD_BUCKETS.findIndex(b => s < b.max)]++
+  return {
+    antall: spreads.length,
+    medianPct: median(spreads),
+    grupper: SPREAD_BUCKETS.map((b, i) => ({
+      label: b.label,
+      antall: counts[i],
+      andel: spreads.length ? counts[i] / spreads.length * 100 : 0,
+    })),
+  }
+}
