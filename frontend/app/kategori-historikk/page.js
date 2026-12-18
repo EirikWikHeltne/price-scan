@@ -23,9 +23,10 @@ const TIME_RANGES = [
   { label: 'Alt', value: 0 },
 ]
 
+// Karo-farger som bærer hvit tekst (de aktive kategoriknappene)
 const CATEGORY_COLORS = [
-  '#2563EB', '#E11D48', '#059669', '#7C3AED',
-  '#D97706', '#0891B2', '#BE185D', '#65A30D',
+  '#110B36', '#561A32', '#425135', '#64607D',
+  '#53565A', '#805365', '#677258', '#7E8083',
 ]
 
 function CategoryTooltip({ active, payload, label }) {
@@ -382,7 +383,7 @@ export default function KategoriHistorikkPage() {
               ) : (
                 <ResponsiveContainer width="100%" height={380}>
                   <LineChart data={compareChart} margin={{ top: 10, right: 20, left: 0, bottom: 5 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                    <CartesianGrid stroke="var(--karo-gridline)" strokeWidth={0.75} />
                     <XAxis
                       dataKey="dato"
                       tick={{ fontSize: 10, fontFamily: 'inherit' }}
@@ -437,7 +438,7 @@ export default function KategoriHistorikkPage() {
                   <p className="chart-desc">Snitt per apotek &middot; {series.length} datapunkter</p>
                   <ResponsiveContainer width="100%" height={240}>
                     <LineChart data={series} margin={{ top: 10, right: 10, left: 0, bottom: 5 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                      <CartesianGrid stroke="var(--karo-gridline)" strokeWidth={0.75} />
                       <XAxis
                         dataKey="dato"
                         tick={{ fontSize: 10, fontFamily: 'inherit' }}

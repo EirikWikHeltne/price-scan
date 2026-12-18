@@ -136,11 +136,11 @@ export default function HomeCharts({ visible, retailers }) {
         <p className="chart-desc">Gjennomsnittlig pris basert på {visible.length} produkter</p>
         <ResponsiveContainer width="100%" height={260}>
           <BarChart data={avgByRetailer} margin={{ top: 10, right: 10, left: 0, bottom: 5 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+            <CartesianGrid stroke="var(--karo-gridline)" strokeWidth={0.75} vertical={false} />
             <XAxis dataKey="name" tick={{ fontSize: 11, fontFamily: 'inherit' }} axisLine={false} tickLine={false} />
             <YAxis tick={{ fontSize: 11, fontFamily: 'inherit' }} axisLine={false} tickLine={false} width={50} />
-            <Tooltip content={<CustomTooltip />} cursor={{ fill: 'var(--bg)' }} />
-            <Bar {...CHART_ANIM} dataKey="snitt" name="Snittpris" radius={[4, 4, 0, 0]}>
+            <Tooltip content={<CustomTooltip />} cursor={{ fill: 'var(--surface-alt)' }} />
+            <Bar {...CHART_ANIM} dataKey="snitt" name="Snittpris" >
               {avgByRetailer.map(e => <Cell key={e.name} fill={e.color} />)}
             </Bar>
           </BarChart>
@@ -179,11 +179,11 @@ export default function HomeCharts({ visible, retailers }) {
           <p className="chart-desc">Fordeling av laveste priser (kr)</p>
           <ResponsiveContainer width="100%" height={260}>
             <AreaChart data={priceDistribution} margin={{ top: 10, right: 10, left: 0, bottom: 5 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+              <CartesianGrid stroke="var(--karo-gridline)" strokeWidth={0.75} vertical={false} />
               <XAxis dataKey="range" tick={{ fontSize: 10, fontFamily: 'inherit' }} axisLine={false} tickLine={false} />
               <YAxis tick={{ fontSize: 11, fontFamily: 'inherit' }} axisLine={false} tickLine={false} width={40} />
               <Tooltip formatter={(v) => [`${v} produkter`, 'Antall']} labelStyle={{ fontFamily: 'inherit' }} />
-              <Area {...CHART_ANIM} type="monotone" dataKey="count" name="Antall" stroke="var(--accent)" fill="var(--accent)" fillOpacity={0.15} strokeWidth={2} />
+              <Area {...CHART_ANIM} type="monotone" dataKey="count" name="Antall" stroke="var(--karo-navy)" fill="var(--karo-mint)" fillOpacity={0.6} strokeWidth={2} />
             </AreaChart>
           </ResponsiveContainer>
         </div>
@@ -196,12 +196,12 @@ export default function HomeCharts({ visible, retailers }) {
           <p className="chart-desc">Gjennomsnittlig og maks spread mellom kjedene</p>
           <ResponsiveContainer width="100%" height={260}>
             <BarChart data={spreadByCategory} margin={{ top: 10, right: 10, left: 0, bottom: 5 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+              <CartesianGrid stroke="var(--karo-gridline)" strokeWidth={0.75} vertical={false} />
               <XAxis dataKey="name" tick={{ fontSize: 10, fontFamily: 'inherit' }} axisLine={false} tickLine={false} />
               <YAxis tick={{ fontSize: 11, fontFamily: 'inherit' }} axisLine={false} tickLine={false} width={40} />
               <Tooltip formatter={(v) => `${fmt(v)} kr`} labelStyle={{ fontFamily: 'inherit' }} />
-              <Bar {...CHART_ANIM} dataKey="snittSpread" name="Snitt spread" fill="var(--amber)" radius={[4, 4, 0, 0]} />
-              <Bar {...CHART_ANIM} dataKey="maxSpread" name="Maks spread" fill="var(--red)" radius={[4, 4, 0, 0]} opacity={0.5} />
+              <Bar {...CHART_ANIM} dataKey="snittSpread" name="Snitt spread" fill="var(--karo-peach)" />
+              <Bar {...CHART_ANIM} dataKey="maxSpread" name="Maks spread" fill="var(--karo-plum)" />
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -214,7 +214,7 @@ export default function HomeCharts({ visible, retailers }) {
           <p className="chart-desc">Gjennomsnittspriser per kategori og kjede</p>
           <ResponsiveContainer width="100%" height={320}>
             <RadarChart data={categoryRadar} cx="50%" cy="50%" outerRadius="70%">
-              <PolarGrid stroke="var(--border)" />
+              <PolarGrid stroke="var(--karo-gridline)" />
               <PolarAngleAxis dataKey="kategori" tick={{ fontSize: 11, fontFamily: 'inherit', fill: 'var(--text)' }} />
               <PolarRadiusAxis tick={{ fontSize: 10, fontFamily: 'inherit' }} />
               {retailers.map(r => (

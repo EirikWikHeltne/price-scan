@@ -1,8 +1,10 @@
 export const KNOWN_RETAILER_STYLES = {
-  farmasiet:   { label: 'Farmasiet',   color: '#2563EB' },
-  boots:       { label: 'Boots',       color: '#E11D48' },
-  vitusapotek: { label: 'Vitusapotek', color: '#059669' },
-  apotek1:     { label: 'Apotek 1',    color: '#7C3AED' },
+  // Karo-farger som også tåler å stå som tekst på hvitt (mint, peach og
+  // lavender er bare flater i Karo-profilen).
+  farmasiet:   { label: 'Farmasiet',   color: '#110B36' }, // navy
+  boots:       { label: 'Boots',       color: '#561A32' }, // plum
+  vitusapotek: { label: 'Vitusapotek', color: '#425135' }, // oliven
+  apotek1:     { label: 'Apotek 1',    color: '#64607D' }, // navy, tone 1
 }
 
 export const NON_RETAILER_COLS = new Set([
@@ -12,7 +14,8 @@ export const NON_RETAILER_COLS = new Set([
   'snitt', 'antall',
 ])
 
-export const FALLBACK_COLORS = ['#D97706', '#0891B2', '#BE185D', '#65A30D', '#DC2626', '#9333EA']
+// Karo grå, plum-, oliven- og grå-toner
+export const FALLBACK_COLORS = ['#53565A', '#805365', '#677258', '#7E8083', '#8F8CA1', '#979F90']
 
 export function deriveRetailers(data) {
   if (!data?.length) return []

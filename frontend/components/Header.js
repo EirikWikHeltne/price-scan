@@ -28,7 +28,11 @@ export default function Header({ active, lastUpdated, showLastUpdated = true }) 
   return (
     <header className="header">
       <div className="header-left">
-        <div className="header-logo">Karo <span className="header-logo-accent">Priser</span></div>
+        <Link href="/" className="header-logo" aria-label="Karo Priser, til forsiden">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/karo-healthcare-white.svg" alt="" className="header-logo-img" width="66" height="30" />
+          <span className="header-logo-product">Priser</span>
+        </Link>
         <div className="header-sub">Prisovervåking</div>
       </div>
       {showLastUpdated && updatedLabel && (
