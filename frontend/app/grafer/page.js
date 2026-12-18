@@ -200,13 +200,13 @@ export default function GraferPage() {
               <p className="chart-desc">Andel produkter med pris hos hver kjede (%)</p>
               <ResponsiveContainer width="100%" height={300}>
                 <BarChart data={coverageData} margin={{ top: 10, right: 10, left: 0, bottom: 5 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+                  <CartesianGrid stroke="var(--karo-gridline)" strokeWidth={0.75} vertical={false} />
                   <XAxis dataKey="kategori" tick={{ fontSize: 10, fontFamily: 'inherit' }} axisLine={false} tickLine={false} />
                   <YAxis tick={{ fontSize: 11, fontFamily: 'inherit' }} axisLine={false} tickLine={false} width={40} domain={[0, 100]} tickFormatter={v => `${v}%`} />
                   <Tooltip formatter={(v) => `${v}%`} labelStyle={{ fontFamily: 'inherit' }} />
                   <Legend wrapperStyle={{ fontSize: '0.7rem', fontFamily: 'inherit' }} />
                   {retailers.map(r => (
-                    <Bar {...CHART_ANIM} key={r.key} dataKey={`${r.key}Pct`} name={r.label} fill={r.color} radius={[2, 2, 0, 0]} opacity={0.8} />
+                    <Bar {...CHART_ANIM} key={r.key} dataKey={`${r.key}Pct`} name={r.label} fill={r.color} opacity={0.8} />
                   ))}
                 </BarChart>
               </ResponsiveContainer>
@@ -223,7 +223,7 @@ export default function GraferPage() {
             ) : (
               <ResponsiveContainer width="100%" height={Math.max(260, topSpread.length * 36)}>
                 <BarChart data={topSpread} layout="vertical" margin={{ top: 5, right: 20, left: 0, bottom: 5 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" horizontal={false} />
+                  <CartesianGrid stroke="var(--karo-gridline)" strokeWidth={0.75} horizontal={false} />
                   <XAxis
                     type="number"
                     tick={{ fontSize: 11, fontFamily: 'inherit' }}
@@ -239,7 +239,7 @@ export default function GraferPage() {
                     tickLine={false}
                   />
                   <Tooltip formatter={(v) => `${fmt(v)} kr`} labelStyle={{ fontFamily: 'inherit' }} />
-                  <Bar {...CHART_ANIM} dataKey="spread" name="Prisforskjell" fill="var(--red)" radius={[0, 4, 4, 0]} />
+                  <Bar {...CHART_ANIM} dataKey="spread" name="Prisforskjell" fill="var(--karo-plum)" />
                 </BarChart>
               </ResponsiveContainer>
             )}

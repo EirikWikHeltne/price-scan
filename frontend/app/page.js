@@ -280,7 +280,7 @@ export default function Page() {
                           ) : (
                             <span className={`price-val ${isMin ? 'price-lowest' : isMax ? 'price-highest' : ''}`}>
                               {fmt(val)}
-                              {isMin && <span className="price-dot" style={{background:'#1D6A3A'}}></span>}
+                              {isMin && <span className="price-dot" style={{background: 'var(--green)'}}></span>}
                             </span>
                           )}
                         </td>

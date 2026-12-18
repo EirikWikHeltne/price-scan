@@ -288,7 +288,7 @@ export default function SolpleiePage() {
 
       {scope === 'solpleie' && !hasSunCare && !loading && data.length > 0 && (
         <div className="time-filter-bar">
-          <span className="time-filter-label" style={{ color: 'var(--amber, #B45309)' }}>
+          <span className="time-filter-label" style={{ color: 'var(--amber)' }}>
             Fant ingen egen solpleie-kategori i dataene – viser alle produkter. Gi beskjed om hva kategorien heter, så låser jeg kartet til den.
           </span>
         </div>
@@ -343,7 +343,7 @@ export default function SolpleiePage() {
             </p>
             <ResponsiveContainer width="100%" height={Math.max(260, avgChartData.rows.length * 26)}>
               <BarChart data={avgChartData.rows} layout="vertical" margin={{ top: 5, right: 24, left: 0, bottom: 5 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" horizontal={false} />
+                <CartesianGrid stroke="var(--karo-gridline)" strokeWidth={0.75} horizontal={false} />
                 <XAxis
                   type="number"
                   tick={{ fontSize: 11, fontFamily: 'inherit' }}
@@ -359,8 +359,8 @@ export default function SolpleiePage() {
                   axisLine={false}
                   tickLine={false}
                 />
-                <Tooltip content={<ProductAvgTooltip />} cursor={{ fill: 'var(--bg)' }} />
-                <Bar {...CHART_ANIM} dataKey="avg" name="Snittpris" radius={[0, 4, 4, 0]}>
+                <Tooltip content={<ProductAvgTooltip />} cursor={{ fill: 'var(--surface-alt)' }} />
+                <Bar {...CHART_ANIM} dataKey="avg" name="Snittpris" >
                   {avgChartData.rows.map((e, i) => <Cell key={i} fill={e.color} />)}
                 </Bar>
               </BarChart>
@@ -439,7 +439,7 @@ export default function SolpleiePage() {
                           ) : (
                             <span className={`price-val ${isMin ? 'price-lowest' : isMax ? 'price-highest' : ''}`}>
                               {fmt(val)}
-                              {isMin && <span className="price-dot" style={{ background: '#1D6A3A' }}></span>}
+                              {isMin && <span className="price-dot" style={{ background: 'var(--green)' }}></span>}
                             </span>
                           )}
                         </td>

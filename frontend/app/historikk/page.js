@@ -297,7 +297,7 @@ export default function HistorikkPage() {
                   <p className="chart-desc">{chartData.length} datapunkter i perioden</p>
                   <ResponsiveContainer width="100%" height={350}>
                     <LineChart data={chartData} margin={{ top: 10, right: 20, left: 0, bottom: 5 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                      <CartesianGrid stroke="var(--karo-gridline)" strokeWidth={0.75} />
                       <XAxis
                         dataKey="dato"
                         tick={{ fontSize: 10, fontFamily: 'inherit' }}
