@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect, useMemo, useCallback } from 'react'
+import { useState, useMemo } from 'react'
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
   ResponsiveContainer,
@@ -8,37 +8,24 @@ import { CHART_ANIM } from '@/lib/chartTheme'
 import Header from '@/components/Header'
 import Footer from '@/components/Footer'
 import { ChartSkeleton } from '@/components/Skeleton'
-import { fetchJson } from '@/lib/fetchJson'
 import { deriveRetailers } from '@/lib/retailers'
 import CategoryFilter from '@/components/CategoryFilter'
 import { NO_FILTER, matchesLevels } from '@/lib/categories'
-import { fmt } from '@/lib/format'
+import { fmt, fmtShort } from '@/lib/format'
+import { useJsonRows } from '@/lib/useJsonRows'
+import { useLastUpdated } from '@/lib/useLastUpdated'
+import Message from '@/components/Message'
 import InsightCharts from '@/components/InsightCharts'
 import CompareCharts from '@/components/CompareCharts'
 import { SEGMENTS, groupKeyFor, retailerIndex, spreadSummary } from '@/lib/insights'
 
 export default function GraferPage() {
-  const [data, setData]       = useState([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError]     = useState(null)
+  const { rows: data, loading, error, retry } = useJsonRows('/api/priser')
+  const lastUpdated = useLastUpdated(data)
   const [cat, setCat]         = useState(NO_FILTER)
   const [merke, setMerke]     = useState('alle')
   const [segment, setSegment] = useState('alle')
 
-  const loadData = useCallback(async () => {
-    setLoading(true)
-    setError(null)
-    try {
-      const json = await fetchJson('/api/priser')
-      setData(Array.isArray(json) ? json : [])
-    } catch (e) {
-      console.error(e)
-      setError('Kunne ikke hente priser. Prøv igjen.')
-    }
-    setLoading(false)
-  }, [])
-
-  useEffect(() => { loadData() }, [loadData])
 
   const retailers = useMemo(() => deriveRetailers(data), [data])
 
@@ -105,7 +92,7 @@ export default function GraferPage() {
 
   return (
     <div className="app">
-      <Header active="/grafer" showLastUpdated={false} />
+      <Header active="/grafer" lastUpdated={lastUpdated} />
 
       <div className="controls">
         <CategoryFilter rows={data} value={cat} onChange={next => { setCat(next); setMerke('alle') }} />
@@ -130,51 +117,42 @@ export default function GraferPage() {
           </select>
         )}
         <div className="controls-right">
-          <span className="count-badge">{filtered.length} produkter</span>
+          <span className="count-badge">{fmtShort(filtered.length)} produkter</span>
         </div>
       </div>
 
       {loading ? (
         <ChartSkeleton count={4} height={300} />
       ) : error ? (
-        <div className="empty">
-          <div className="empty-icon">&#9888;</div>
-          <div className="empty-text">{error}</div>
-          <button className="tab active" style={{ marginTop: '1rem' }} onClick={loadData}>
-            Prøv igjen
-          </button>
-        </div>
+        <Message error title={error} action={{ label: 'Prøv igjen', onClick: retry }} />
       ) : filtered.length === 0 ? (
-        <div className="empty">
-          <div className="empty-icon">&#9678;</div>
-          <div className="empty-text">Ingen produkter funnet</div>
-        </div>
+        <Message title="Ingen produkter passer med filtrene">Prøv et annet søk, eller fjern et filter.</Message>
       ) : (
         <>
         <div className="stats-bar">
           <div className="stat">
             <span className="stat-label">Sammenlignbare produkter</span>
-            <span className="stat-value">{summary.antall}</span>
+            <span className="stat-value">{fmtShort(summary.antall)}</span>
             <span className="stat-sub">med pris hos minst to kjeder</span>
           </div>
           {summary.lowest && (
             <div className="stat">
               <span className="stat-label">Lavest prisnivå</span>
               <span className="stat-value">{summary.lowest.label}</span>
-              <span className="stat-sub">indeks {fmt(summary.lowest.index)}</span>
+              <span className="stat-sub">indeks {fmtShort(summary.lowest.index)}</span>
             </div>
           )}
           {summary.highest && (
             <div className="stat">
               <span className="stat-label">Høyest prisnivå</span>
               <span className="stat-value">{summary.highest.label}</span>
-              <span className="stat-sub">indeks {fmt(summary.highest.index)}</span>
+              <span className="stat-sub">indeks {fmtShort(summary.highest.index)}</span>
             </div>
           )}
           {summary.medianPct != null && (
             <div className="stat">
               <span className="stat-label">Typisk prisforskjell</span>
-              <span className="stat-value">{fmt(summary.medianPct)} %</span>
+              <span className="stat-value">{fmtShort(summary.medianPct)} %</span>
               <span className="stat-sub">median, dyrest mot billigst</span>
             </div>
           )}
@@ -201,10 +179,10 @@ export default function GraferPage() {
               <ResponsiveContainer width="100%" height={300}>
                 <BarChart data={coverageData} margin={{ top: 10, right: 10, left: 0, bottom: 5 }}>
                   <CartesianGrid stroke="var(--karo-gridline)" strokeWidth={0.75} vertical={false} />
-                  <XAxis dataKey="kategori" tick={{ fontSize: 10, fontFamily: 'inherit' }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fontSize: 11, fontFamily: 'inherit' }} axisLine={false} tickLine={false} width={40} domain={[0, 100]} tickFormatter={v => `${v}%`} />
+                  <XAxis dataKey="kategori" tick={{ fontSize: 12, fontFamily: 'inherit' }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fontSize: 12, fontFamily: 'inherit' }} axisLine={false} tickLine={false} width={40} domain={[0, 100]} tickFormatter={v => `${v}%`} />
                   <Tooltip formatter={(v) => `${v}%`} labelStyle={{ fontFamily: 'inherit' }} />
-                  <Legend wrapperStyle={{ fontSize: '0.7rem', fontFamily: 'inherit' }} />
+                  <Legend wrapperStyle={{ fontSize: '0.8rem', fontFamily: 'inherit' }} />
                   {retailers.map(r => (
                     <Bar {...CHART_ANIM} key={r.key} dataKey={`${r.key}Pct`} name={r.label} fill={r.color} opacity={0.8} />
                   ))}
@@ -226,7 +204,7 @@ export default function GraferPage() {
                   <CartesianGrid stroke="var(--karo-gridline)" strokeWidth={0.75} horizontal={false} />
                   <XAxis
                     type="number"
-                    tick={{ fontSize: 11, fontFamily: 'inherit' }}
+                    tick={{ fontSize: 12, fontFamily: 'inherit' }}
                     axisLine={false}
                     tickLine={false}
                   />
@@ -234,7 +212,7 @@ export default function GraferPage() {
                     dataKey="name"
                     type="category"
                     width={140}
-                    tick={{ fontSize: 10, fontFamily: 'inherit' }}
+                    tick={{ fontSize: 12, fontFamily: 'inherit' }}
                     axisLine={false}
                     tickLine={false}
                   />

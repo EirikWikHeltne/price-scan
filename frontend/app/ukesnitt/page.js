@@ -1,13 +1,15 @@
 'use client'
-import { useState, useEffect, useMemo, useCallback, useDeferredValue, useRef } from 'react'
+import { useState, useMemo, useDeferredValue } from 'react'
 import Header from '@/components/Header'
 import Footer from '@/components/Footer'
 import { TableSkeleton } from '@/components/Skeleton'
-import { fetchJson } from '@/lib/fetchJson'
-import { fmt } from '@/lib/format'
+import { fmt, fmtShort } from '@/lib/format'
 import { useLastUpdated } from '@/lib/useLastUpdated'
 import { buildWeekly } from '@/lib/ukesnitt'
 import { matchesSearch } from '@/lib/search'
+import { useJsonRows } from '@/lib/useJsonRows'
+import SearchField from '@/components/SearchField'
+import Message from '@/components/Message'
 import CategoryFilter from '@/components/CategoryFilter'
 import ShowMore, { ROW_STEP } from '@/components/ShowMore'
 import { ALL, NO_FILTER, matchesLevels, setLevel } from '@/lib/categories'
@@ -21,80 +23,45 @@ const WEEK_RANGES = [
 ]
 
 export default function UkesnittPage() {
-  const [data, setData]         = useState([])
-  const [loading, setLoading]   = useState(true)
-  const [error, setError]       = useState(null)
 
   const [search, setSearch]     = useState('')
 
   const deferredSearch = useDeferredValue(search)
-  const [tree, setTree]         = useState(null) // produktene kategorivalgene hentes fra
-  const [cat, setCat]           = useState(NO_FILTER)
+  const [chosenCat, setCat]     = useState(NO_FILTER)
   const [rowLimit, setRowLimit] = useState(ROW_STEP)
   const [merke, setMerke]       = useState('alle')
-  const [chain, setChain]       = useState(null)
+  const [chosenChain, setChain] = useState(null)
   const [dager, setDager]       = useState(84)
 
   const lastUpdated = useLastUpdated()
 
-  // Teller opp for hvert kall, slik at et tregt svar for en tidligere valgt
-  // periode ikke overskriver svaret for den som er valgt nå.
-  const requestId = useRef(0)
-
   // Kategoritreet hentes først, og første kategori velges: ukesnitt for hele
   // produktlisten på én gang er for mye å hente. Feiler dette, hentes alt.
-  useEffect(() => {
-    fetchJson('/api/produkter')
-      .catch(() => [])
-      .then(json => {
-        const rows = Array.isArray(json) ? json : []
-        const first = [...new Set(rows.map(r => r.kategori).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'nb'))[0]
-        if (first) setCat(c => (c.kategori === ALL ? setLevel(c, 'kategori', first) : c))
-        setTree(rows)
-      })
-  }, [])
+  const { rows: tree, loading: treeLoading } = useJsonRows('/api/produkter')
+  const cat = useMemo(() => {
+    if (chosenCat.kategori !== ALL) return chosenCat
+    const first = [...new Set(tree.map(r => r.kategori).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'nb'))[0]
+    return first ? setLevel(NO_FILTER, 'kategori', first) : chosenCat
+  }, [chosenCat, tree])
 
   // Ukesnittene regnes ut i databasen; svaret er én rad per produkt i valgt
   // kategori (og nivå 1, når det er valgt).
-  const fetchWeekly = useCallback(async () => {
-    if (!tree) return
-    const id = ++requestId.current
-    const isStale = () => id !== requestId.current
-    setLoading(true)
-    setError(null)
-    try {
-      const params = new URLSearchParams({ dager: String(dager) })
-      if (cat.kategori !== ALL) params.set('kategori', cat.kategori)
-      if (cat.niva1 !== ALL) params.set('niva1', cat.niva1)
-      const json = await fetchJson(`/api/ukesnitt?${params}`)
-      if (isStale()) return
-      if (Array.isArray(json)) {
-        setData(json)
-      } else {
-        setError(json?.error || 'Kunne ikke hente prishistorikk')
-        setData([])
-      }
-    } catch {
-      if (isStale()) return
-      setError('Kunne ikke hente prishistorikk. Prøv igjen.')
-      setData([])
-    }
-    setLoading(false)
-  }, [dager, tree, cat.kategori, cat.niva1])
-
-  useEffect(() => { fetchWeekly() }, [fetchWeekly])
+  const url = useMemo(() => {
+    if (treeLoading) return null
+    const params = new URLSearchParams({ dager: String(dager) })
+    if (cat.kategori !== ALL) params.set('kategori', cat.kategori)
+    if (cat.niva1 !== ALL) params.set('niva1', cat.niva1)
+    return `/api/ukesnitt?${params}`
+  }, [treeLoading, dager, cat.kategori, cat.niva1])
+  const { rows: data, loading, error, retry } = useJsonRows(url)
 
   const { weeks, rows, retailers } = useMemo(() => buildWeekly(data), [data])
 
-  // Default the selected chain to the first retailer once data arrives, and keep
-  // the selection valid if the available retailers change.
-  useEffect(() => {
-    if (!retailers.length) return
-    setChain(prev => (prev && retailers.some(r => r.key === prev) ? prev : retailers[0].key))
-  }, [retailers])
+  // Første kjede til en annen er valgt, også når den valgte ikke finnes i svaret.
+  const chain = retailers.some(r => r.key === chosenChain) ? chosenChain : retailers[0]?.key ?? null
 
   // Uten kategoritre (hentingen feilet) brukes produktene i svaret.
-  const treeRows = tree?.length ? tree : rows
+  const treeRows = tree.length ? tree : rows
 
   const brands = useMemo(() => {
     const set = new Set()
@@ -155,18 +122,8 @@ export default function UkesnittPage() {
       <Header active="/ukesnitt" lastUpdated={lastUpdated} />
 
       <div className="controls">
-        <div className="search-wrap">
-          <span className="search-icon">&#x1F50D;</span>
-          <input
-            className="search-input"
-            type="search"
-            aria-label="Søk"
-            placeholder="Søk produkt, merke, varenr..."
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-          />
-        </div>
-        <CategoryFilter rows={treeRows} value={cat} onChange={setCat} allowAll={!tree?.length} />
+        <SearchField value={search} onChange={setSearch} />
+        <CategoryFilter rows={treeRows} value={cat} onChange={setCat} allowAll={!tree.length} />
         <select
           className="brand-select"
           aria-label="Merke"
@@ -177,7 +134,7 @@ export default function UkesnittPage() {
           {brands.map(b => <option key={b} value={b}>{b}</option>)}
         </select>
         <div className="controls-right">
-          <span className="count-badge">{chainRows.length} produkter</span>
+          <span className="count-badge">{fmtShort(chainRows.length)} produkter</span>
           <button
             className="btn-excel"
             onClick={downloadExcel}
@@ -195,6 +152,7 @@ export default function UkesnittPage() {
           {retailers.map(r => (
             <button
               key={r.key}
+              aria-pressed={chain === r.key}
               className={`tab ${chain === r.key ? 'active' : ''}`}
               onClick={() => setChain(r.key)}
             >
@@ -207,6 +165,7 @@ export default function UkesnittPage() {
           {WEEK_RANGES.map(w => (
             <button
               key={w.value}
+              aria-pressed={dager === w.value}
               className={`tab ${dager === w.value ? 'active' : ''}`}
               onClick={() => setDager(w.value)}
             >
@@ -220,18 +179,9 @@ export default function UkesnittPage() {
         {loading ? (
           <TableSkeleton cols={9} label="Henter ukesnitt..." />
         ) : error ? (
-          <div className="empty">
-            <div className="empty-icon">&#9888;</div>
-            <div className="empty-text">{error}</div>
-            <button className="tab active" style={{ marginTop: '1rem' }} onClick={fetchWeekly}>
-              Prøv igjen
-            </button>
-          </div>
+          <Message error title={error} action={{ label: 'Prøv igjen', onClick: retry }} />
         ) : chainRows.length === 0 || weeks.length === 0 ? (
-          <div className="empty">
-            <div className="empty-icon">&#9678;</div>
-            <div className="empty-text">Ingen data for {chainLabel || 'valgt apotek'} i perioden</div>
-          </div>
+          <Message title={`Ingen priser for ${chainLabel || 'valgt apotek'} i perioden`}>Prøv en lengre periode eller et annet apotek.</Message>
         ) : (
           <table className="ukesnitt-table">
             <thead>

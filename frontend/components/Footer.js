@@ -1,7 +1,7 @@
-export default function Footer({ left, right = 'Oppdateres daglig kl. 03:00' }) {
+export default function Footer({ left, right = 'Prisene hentes én gang i døgnet' }) {
   return (
     <footer className="footer">
-      <span>{left ?? 'Karo Healthcare Norway \u00b7 Prisdata fra Farmasiet, Boots, Vitusapotek, Apotek 1'}</span>
+      <span>{left ?? 'Karo Healthcare Norway \u00b7 Prisdata fra Apotek 1, Apotera, Boots, Farmasiet, Oda og Vitusapotek'}</span>
       <span className="footer-right">
         <span>{right}</span>
         {/* Liten logo nederst til høyre, som på Karo-malens innholdssider */}

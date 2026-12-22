@@ -1,56 +1,49 @@
 'use client'
-import { useState, useEffect, useMemo, useCallback, useDeferredValue } from 'react'
+import { useState, useMemo, useDeferredValue } from 'react'
+import Link from 'next/link'
 import dynamic from 'next/dynamic'
 import Header from '@/components/Header'
 import Footer from '@/components/Footer'
 import { TableSkeleton, ChartSkeleton } from '@/components/Skeleton'
 import { deriveRetailers } from '@/lib/retailers'
-import { fmt } from '@/lib/format'
+import { fmt, fmtShort } from '@/lib/format'
 import CategoryFilter from '@/components/CategoryFilter'
 import ShowMore, { ROW_STEP } from '@/components/ShowMore'
-import { CAT_CLASS, NO_FILTER, matchesLevels, categoryPath } from '@/lib/categories'
+import { ALL, CAT_CLASS, NO_FILTER, matchesLevels, categoryPath } from '@/lib/categories'
 import { useLastUpdated } from '@/lib/useLastUpdated'
-import { fetchJson } from '@/lib/fetchJson'
 import { matchesSearch } from '@/lib/search'
 import { compareValues } from '@/lib/sort'
+import { priceOutliers } from '@/lib/outliers'
+import { useSort } from '@/lib/useSort'
+import { useUrlFilters } from '@/lib/useUrlFilters'
+import SortHeader from '@/components/SortHeader'
+import OutlierMark from '@/components/OutlierMark'
+import { useJsonRows } from '@/lib/useJsonRows'
+import SearchField from '@/components/SearchField'
+import Message from '@/components/Message'
 
 const HomeCharts = dynamic(() => import('@/components/HomeCharts'), {
   ssr: false,
   loading: () => <ChartSkeleton />,
 })
 
+// Filtrene som ligger i adressen, slik at en filtrert tabell kan deles
+const FILTERS = { q: '', ...NO_FILTER, merke: ALL }
+
 export default function Page() {
-  const [data, setData]         = useState([])
-  const [loading, setLoading]   = useState(true)
-  const [error, setError]       = useState(null)
-  const [search, setSearch]     = useState('')
-  const [cat, setCat]           = useState(NO_FILTER)
+  const { rows: data, loading, error, retry } = useJsonRows('/api/priser')
+  const [filters, setFilters]   = useUrlFilters(FILTERS)
+  const { q: search, merke }    = filters
   const [rowLimit, setRowLimit] = useState(ROW_STEP)
-  const [merke, setMerke]       = useState('alle')
-  const [sortCol, setSortCol]   = useState('merke')
-  const [sortDir, setSortDir]   = useState('asc')
-  const [showGraphs, setShowGraphs]   = useState(true)
+  const [sort, onSort]          = useSort('merke')
+  const [showGraphs, setShowGraphs]     = useState(false)
+  const [onlyOutliers, setOnlyOutliers] = useState(false)
 
   const lastUpdated = useLastUpdated(data)
 
   // Hele pristabellen er liten nok til å hentes én gang; kategori og søk
   // filtreres lokalt slik at bytte av fane og skriving i søkefeltet er
   // umiddelbart, uten nytt serverkall og spinner.
-  const loadData = useCallback(async () => {
-    setLoading(true)
-    setError(null)
-    try {
-      const json = await fetchJson('/api/priser')
-      setData(Array.isArray(json) ? json : [])
-    } catch(e) {
-      console.error(e)
-      setError('Kunne ikke hente priser. Prøv igjen.')
-      setData([])
-    }
-    setLoading(false)
-  }, [])
-
-  useEffect(() => { loadData() }, [loadData])
 
   const deferredSearch = useDeferredValue(search)
 
@@ -59,10 +52,10 @@ export default function Page() {
   // Rader etter kategori + søk (det serveren tidligere filtrerte på)
   const filtered = useMemo(() => {
     let d = data
-    d = d.filter(r => matchesLevels(r, cat))
+    d = d.filter(r => matchesLevels(r, filters))
     if (deferredSearch.trim()) d = d.filter(r => matchesSearch(r, deferredSearch))
     return d
-  }, [data, cat, deferredSearch])
+  }, [data, filters, deferredSearch])
 
   const brands = useMemo(() => {
     if (!filtered.length) return []
@@ -74,15 +67,26 @@ export default function Page() {
   // viser «Alle merker».
   const activeMerke = brands.includes(merke) ? merke : 'alle'
 
-  const visible = useMemo(
+  const inBrand = useMemo(
     () => (activeMerke === 'alle' ? filtered : filtered.filter(r => r.merke === activeMerke)),
     [filtered, activeMerke]
   )
 
+  // Produkt-id -> kjedene med avvikende pris
+  const outliers = useMemo(() => {
+    const keys = retailers.map(r => r.key)
+    return new Map(inBrand.map(r => [r.id, priceOutliers(r, keys)]).filter(([, k]) => k.length))
+  }, [inBrand, retailers])
+
+  const visible = useMemo(
+    () => (onlyOutliers && outliers.size ? inBrand.filter(r => outliers.has(r.id)) : inBrand),
+    [inBrand, onlyOutliers, outliers]
+  )
+
   const sorted = useMemo(() => {
     if (!visible.length) return []
-    return [...visible].sort((a, b) => compareValues(a[sortCol], b[sortCol], sortDir))
-  }, [visible, sortCol, sortDir])
+    return [...visible].sort((a, b) => compareValues(a[sort.col], b[sort.col], sort.dir))
+  }, [visible, sort])
 
   const stats = useMemo(() => {
     if (!filtered.length) return {}
@@ -95,16 +99,6 @@ export default function Page() {
     }))
     return { avgLow, avgHigh, coverage, total: filtered.length }
   }, [filtered, retailers])
-
-  function handleSort(col) {
-    if (sortCol === col) setSortDir(d => d === 'asc' ? 'desc' : 'asc')
-    else { setSortCol(col); setSortDir('asc') }
-  }
-
-  const renderSortIcon = (col) => {
-    if (sortCol !== col) return <span style={{opacity:0.3}}>↕</span>
-    return <span>{sortDir === 'asc' ? '↑' : '↓'}</span>
-  }
 
   async function downloadExcel() {
     // Lazy-load xlsx så det store biblioteket holdes ute av siden til det trengs
@@ -125,7 +119,7 @@ export default function Page() {
       retailers.forEach(r => { obj[r.label] = row[r.key] ?? null })
       obj['Laveste pris'] = min
       obj['Høyeste pris'] = max
-      obj['Spread'] = min != null && max != null ? max - min : null
+      obj['Forskjell'] = min != null && max != null ? max - min : null
       return obj
     })
     const ws = XLSX.utils.json_to_sheet(rows)
@@ -139,35 +133,36 @@ export default function Page() {
       <Header active="/" lastUpdated={lastUpdated} />
 
       <div className="controls">
-        <div className="search-wrap">
-          <span className="search-icon">&#x1F50D;</span>
-          <input
-            className="search-input"
-            type="search"
-            aria-label="Søk"
-            placeholder="Søk produkt, merke, varenr..."
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-          />
-        </div>
-        <CategoryFilter rows={data} value={cat} onChange={setCat} />
+        <SearchField value={search} onChange={q => setFilters({ q })} />
+        <CategoryFilter rows={data} value={filters} onChange={setFilters} />
         <select
           className="brand-select"
           aria-label="Merke"
           value={activeMerke}
-          onChange={e => setMerke(e.target.value)}
+          onChange={e => setFilters({ merke: e.target.value })}
         >
           <option value="alle">Alle merker</option>
           {brands.map(b => <option key={b} value={b}>{b}</option>)}
         </select>
         <div className="controls-right">
-          <span className="count-badge">{sorted.length} produkter</span>
+          <span className="count-badge">{fmtShort(sorted.length)} produkter</span>
+          {outliers.size > 0 && (
+            <button
+              type="button"
+              className={`tab ${onlyOutliers ? 'active' : ''}`}
+              onClick={() => setOnlyOutliers(v => !v)}
+              aria-pressed={onlyOutliers}
+              title="Priser som er mer enn 2,5 ganger så høye eller lave som hos de andre kjedene"
+            >
+              Prisavvik ({fmtShort(outliers.size)})
+            </button>
+          )}
           <button
-            className={`tab tab-toggle ${showGraphs ? 'active' : ''}`}
+            className={`tab ${showGraphs ? 'active' : ''}`}
             onClick={() => setShowGraphs(!showGraphs)}
             aria-pressed={showGraphs}
           >
-            {showGraphs ? 'Skjul grafer' : 'Vis grafer'}
+            Grafer
           </button>
           <button
             className="btn-excel"
@@ -183,7 +178,7 @@ export default function Page() {
         <div className="stats-bar">
           <div className="stat">
             <span className="stat-label">Produkter</span>
-            <span className="stat-value">{stats.total}</span>
+            <span className="stat-value">{fmtShort(stats.total)}</span>
           </div>
           <div className="stat">
             <span className="stat-label">Snitt laveste pris</span>
@@ -196,7 +191,7 @@ export default function Page() {
           {stats.coverage?.map(r => (
             <div key={r.key} className="stat">
               <span className="stat-label" style={{color: r.color}}>{r.label}</span>
-              <span className="stat-value">{r.count}</span>
+              <span className="stat-value">{fmtShort(r.count)}</span>
               <span className="stat-sub">produkter med pris</span>
             </div>
           ))}
@@ -213,40 +208,29 @@ export default function Page() {
         {loading ? (
           <TableSkeleton cols={7} label="Henter priser..." />
         ) : error ? (
-          <div className="empty">
-            <div className="empty-icon">&#9888;</div>
-            <div className="empty-text">{error}</div>
-            <button className="tab active" style={{ marginTop: '1rem' }} onClick={loadData}>
-              Prøv igjen
-            </button>
-          </div>
+          <Message error title={error} action={{ label: 'Prøv igjen', onClick: retry }} />
         ) : sorted.length === 0 ? (
-          <div className="empty">
-            <div className="empty-icon">&#9678;</div>
-            <div className="empty-text">Ingen produkter funnet</div>
-          </div>
+          <Message title="Ingen produkter passer med filtrene">Prøv et annet søk, eller fjern et filter.</Message>
         ) : (
           <table>
             <thead>
               <tr>
-                <th onClick={() => handleSort('produkt')} className={sortCol==='produkt'?'sorted':''}>
-                  Produkt {renderSortIcon('produkt')}
-                </th>
-                <th onClick={() => handleSort('kategori')} className={`th-category ${sortCol==='kategori'?'sorted':''}`}>
-                  Kategori {renderSortIcon('kategori')}
-                </th>
+                <SortHeader col="produkt" sort={sort} onSort={onSort}>
+                  Produkt
+                </SortHeader>
+                <SortHeader col="kategori" sort={sort} onSort={onSort} className="hide-mobile">
+                  Kategori
+                </SortHeader>
                 {retailers.map(r => (
-                  <th key={r.key} onClick={() => handleSort(r.key)} className={`th-price ${sortCol===r.key?'sorted':''}`} style={{textAlign:'right'}}>
-                    <div className="retailer-header" style={{justifyContent:'flex-end'}}>
-                      <span className="retailer-dot" style={{background: r.color}}></span>
-                      <span className="retailer-label">{r.label}</span> {renderSortIcon(r.key)}
-                    </div>
-                  </th>
+                  <SortHeader key={r.key} col={r.key} sort={sort} onSort={onSort} align="right" className="th-price">
+                    <span className="retailer-dot" style={{ background: r.color }}></span>
+                    <span className="retailer-label">{r.label}</span>
+                  </SortHeader>
                 ))}
-                <th onClick={() => handleSort('laveste_pris')} className={sortCol==='laveste_pris'?'sorted':''} style={{textAlign:'right'}}>
-                  Lavest {renderSortIcon('laveste_pris')}
-                </th>
-                <th style={{textAlign:'right'}}>Spread</th>
+                <SortHeader col="laveste_pris" sort={sort} onSort={onSort} align="right">
+                  Lavest
+                </SortHeader>
+                <th className="th-right">Forskjell</th>
               </tr>
             </thead>
             <tbody>
@@ -259,11 +243,11 @@ export default function Page() {
                 return (
                   <tr key={row.id}>
                     <td className="td-product">
-                      <div className="product-name">{row.produkt}</div>
+                      <Link className="product-name product-link" href={`/historikk?vare=${encodeURIComponent(row.varenummer)}`} title="Se prishistorikk">{row.produkt}</Link>
                       <div className="product-brand">{row.merke}</div>
                       <div className="product-vn">{row.varenummer}</div>
                     </td>
-                    <td className="td-category">
+                    <td className="td-category hide-mobile">
                       <span className={`cat-pill ${CAT_CLASS[row.kategori] || ''}`}>
                         {row.kategori}
                       </span>
@@ -275,6 +259,7 @@ export default function Page() {
                       const isMax = val !== null && val !== undefined && val === max && prices.length > 1 && min !== max
                       return (
                         <td key={r.key} className="td-price" data-label={r.label}>
+                          {outliers.get(row.id)?.includes(r.key) && <OutlierMark />}
                           {val === null || val === undefined ? (
                             <span className="price-null">—</span>
                           ) : (
@@ -291,7 +276,7 @@ export default function Page() {
                         <span className="price-val price-lowest">{fmt(min)}</span>
                       ) : <span className="price-null">—</span>}
                     </td>
-                    <td className="td-diff" data-label="Spread">
+                    <td className="td-diff" data-label="Forskjell">
                       {spread != null && spread > 0 ? (
                         <span className="diff-val diff-pos">+{fmt(spread)}</span>
                       ) : spread === 0 ? (

@@ -7,3 +7,9 @@ export function matchesSearch(row, query) {
     String(row?.[field] ?? '').toLowerCase().includes(q)
   )
 }
+
+// Søketekst til en ilike-spørring, uten tegnene som har egen betydning i
+// PostgREST-filtre. Tom streng når det ikke er noe igjen å søke på.
+export function toSearchTerm(value) {
+  return String(value ?? '').replace(/[(),.\\*"%_]/g, '').trim()
+}

@@ -1,8 +1,13 @@
 name: Daily Price Scrape
 
+# The jobs only read the repository; Supabase has its own key.
+permissions:
+  contents: read
+
 on:
   schedule:
-    - cron: '0 2 * * *'
+    # Not on the hour: GitHub delays or drops scheduled runs when it is busiest.
+    - cron: '23 2 * * *'
   workflow_dispatch:
 
 # A manual run overlapping the nightly one would insert every price twice.
@@ -100,3 +105,35 @@ jobs:
           SHARD_INDEX: ${{ matrix.shard }}
           SHARD_TOTAL: 8
         run: python run.py
+
+  # The daily sums behind the Kategoritrend page. Runs even when a scrape job
+  # failed, since the other jobs' prices are saved.
+  rollup:
+    needs: scrape
+    if: ${{ !cancelled() && needs.scrape.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: scraper
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Cache pip
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ hashFiles('scraper/requirements.txt') }}
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Rebuild category sums
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: python scripts/update_category_sums.py

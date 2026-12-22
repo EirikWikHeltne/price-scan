@@ -2,7 +2,7 @@
 
 Daily price monitoring across 6 Norwegian pharmacy and grocery retailers: Apotek 1, Vitusapotek, Boots, Farmasiet, Oda, and Apotera.
 
-Prices are scraped every night at 02:00 UTC and stored in Supabase. The scraper uses plain HTTP requests where possible, with Playwright as a fallback for JavaScript-rendered pages.
+Prices are scraped every night and stored in Supabase. The scraper uses plain HTTP requests where possible, with Playwright as a fallback for JavaScript-rendered pages.
 
 This repository holds both halves: the scraper and database setup (`scraper/`, `supabase_*.sql`) and the web app that shows the prices (`frontend/`, a Next.js app deployed on Vercel).
 
@@ -13,6 +13,8 @@ This repository holds both halves: the scraper and database setup (`scraper/`, `
 Run `supabase_schema.sql` in the Supabase SQL editor. This creates the `produkter` and `priser` tables, three convenience views (`siste_priser`, `prissammenligning`, and `prishistorikk` for historical price trends), and RLS policies for public read access. It also creates two functions the frontend calls for its history pages, `kategori_historikk(dager)` and `ukesnitt(dager)`, which return category and weekly averages already computed in the database.
 
 For a project created before these functions existed, run `supabase_migration_fast_reads.sql` once.
+
+The category history is read from a table of daily sums, `kategori_dagssum`, which the nightly job rebuilds. For a project created before that table existed, run `supabase_migration_category_rollup.sql` once, after the other migrations. It also fills the table for the days already stored, and adds `prisliste()`, which returns the whole price table in one request. It is safe to run again. Until it has run the web app still works, but Kategoritrend can time out on long periods, and the nightly job shows a warning saying so.
 
 For a project created before the category tree (below), run `supabase_migration_category_tree.sql` once. Until it has run, products are still seeded and scraped, but without their sub-levels, and the nightly job shows a warning saying so.
 
@@ -66,7 +68,7 @@ The workbook needs a sheet with the columns Kategori, Nivå 1 to 3, Artikkelnumm
 
 ## How it works
 
-The GitHub Actions workflow (`.github/workflows/daily.yml`) runs every night at 02:00 UTC. It seeds products once, then splits the product list over eight scrape jobs (four at a time), each running the scraper against all six retailers in parallel. A job picks its share of the list from `SHARD_INDEX` and `SHARD_TOTAL`; without them, as in a local run, `run.py` scrapes everything. Oda, a grocery store, is only asked for the `Smerte` products.
+The GitHub Actions workflow (`.github/workflows/daily.yml`) is scheduled for 02:23 UTC. GitHub starts scheduled jobs when it has capacity, often several hours later, so the prices can arrive during the day. The minute is kept away from the full hour, when the queue is longest. The job seeds products once, then splits the product list over eight scrape jobs (four at a time), each running the scraper against all six retailers in parallel. A job picks its share of the list from `SHARD_INDEX` and `SHARD_TOTAL`; without them, as in a local run, `run.py` scrapes everything. Oda, a grocery store, is only asked for the `Smerte` products. When the scrape jobs are done, a last job runs `scripts/update_category_sums.py`, which rebuilds the daily category sums.
 
 Each scraper follows the same pattern:
 1. Check if a product URL is already cached in the `produkter` table
@@ -111,13 +113,15 @@ python -m pytest
 │   └── scripts/
 │       ├── products.csv          # Product list — edit this to add/remove products
 │       ├── import_product_list.py # Rebuilds products.csv from the product list workbook
-│       └── seed_products.py      # Upserts products.csv into Supabase
+│       ├── seed_products.py      # Upserts products.csv into Supabase
+│       └── update_category_sums.py # Rebuilds the daily sums behind the category history
 ├── frontend/                     # Next.js web app (Vercel root directory)
 │   ├── app/                      # Pages and API routes
 │   ├── components/
 │   ├── lib/                      # Shared helpers, covered by `npm test`
 │   └── test/
-└── supabase_schema.sql           # Full DB schema, views, and RLS policies
+├── supabase_migration_*.sql      # One-off updates for an existing database
+└── supabase_schema.sql           # Full DB schema, views, functions, and RLS policies
 ```
 
 ## Local development

@@ -1,41 +1,30 @@
 'use client'
-import { useState, useEffect, useMemo, useCallback, useDeferredValue } from 'react'
+import { useState, useMemo, useDeferredValue } from 'react'
 import Header from '@/components/Header'
 import Footer from '@/components/Footer'
 import { TableSkeleton } from '@/components/Skeleton'
-import { fetchJson } from '@/lib/fetchJson'
 import CategoryFilter from '@/components/CategoryFilter'
 import ShowMore, { ROW_STEP } from '@/components/ShowMore'
 import { CAT_CLASS, NO_FILTER, matchesLevels, categoryPath } from '@/lib/categories'
-import { fmtDate } from '@/lib/format'
+import { fmtDate, fmtShort } from '@/lib/format'
 import { matchesSearch } from '@/lib/search'
 import { compareValues } from '@/lib/sort'
+import { useSort } from '@/lib/useSort'
+import SortHeader from '@/components/SortHeader'
+import { useJsonRows } from '@/lib/useJsonRows'
+import { useLastUpdated } from '@/lib/useLastUpdated'
+import SearchField from '@/components/SearchField'
+import Message from '@/components/Message'
 
 export default function ProdukterPage() {
-  const [data, setData]         = useState([])
-  const [loading, setLoading]   = useState(true)
-  const [error, setError]       = useState(null)
+  const { rows: data, loading, error, retry } = useJsonRows('/api/produkter')
+  const lastUpdated = useLastUpdated(data)
   const [search, setSearch]     = useState('')
   const deferredSearch = useDeferredValue(search)
   const [cat, setCat]           = useState(NO_FILTER)
   const [rowLimit, setRowLimit] = useState(ROW_STEP)
-  const [sortCol, setSortCol]   = useState('kategori')
-  const [sortDir, setSortDir]   = useState('asc')
+  const [sort, onSort]          = useSort('kategori')
 
-  const loadData = useCallback(async () => {
-    setLoading(true)
-    setError(null)
-    try {
-      const json = await fetchJson('/api/produkter')
-      setData(Array.isArray(json) ? json : [])
-    } catch (e) {
-      console.error(e)
-      setError('Kunne ikke hente produkter. Prøv igjen.')
-    }
-    setLoading(false)
-  }, [])
-
-  useEffect(() => { loadData() }, [loadData])
 
   const categories = useMemo(() => {
     return [...new Set(data.map(r => r.kategori).filter(Boolean))].sort()
@@ -49,8 +38,8 @@ export default function ProdukterPage() {
     let d = data
     d = d.filter(r => matchesLevels(r, cat))
     if (deferredSearch.trim()) d = d.filter(r => matchesSearch(r, deferredSearch))
-    return [...d].sort((a, b) => compareValues(a[sortCol], b[sortCol], sortDir))
-  }, [data, cat, deferredSearch, sortCol, sortDir])
+    return [...d].sort((a, b) => compareValues(a[sort.col], b[sort.col], sort.dir))
+  }, [data, cat, deferredSearch, sort])
 
   // Stats by category
   const categoryStats = useMemo(() => {
@@ -63,16 +52,6 @@ export default function ProdukterPage() {
     })
     return stats
   }, [data])
-
-  function handleSort(col) {
-    if (sortCol === col) setSortDir(d => d === 'asc' ? 'desc' : 'asc')
-    else { setSortCol(col); setSortDir('asc') }
-  }
-
-  const renderSortIcon = (col) => {
-    if (sortCol !== col) return <span style={{ opacity: 0.3 }}>&#8597;</span>
-    return <span>{sortDir === 'asc' ? '\u2191' : '\u2193'}</span>
-  }
 
   async function downloadExcel() {
     // Lazy-load xlsx så det store biblioteket holdes ute av siden til det trengs
@@ -98,23 +77,13 @@ export default function ProdukterPage() {
 
   return (
     <div className="app">
-      <Header active="/produkter" showLastUpdated={false} />
+      <Header active="/produkter" lastUpdated={lastUpdated} />
 
       <div className="controls">
-        <div className="search-wrap">
-          <span className="search-icon">&#x1F50D;</span>
-          <input
-            className="search-input"
-            type="search"
-            aria-label="Søk"
-            placeholder="Søk produkt, merke, varenr..."
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-          />
-        </div>
+        <SearchField value={search} onChange={setSearch} />
         <CategoryFilter rows={data} value={cat} onChange={setCat} />
         <div className="controls-right">
-          <span className="count-badge">{filtered.length} produkter</span>
+          <span className="count-badge">{fmtShort(filtered.length)} produkter</span>
           <button
             className="btn-excel"
             onClick={downloadExcel}
@@ -130,7 +99,7 @@ export default function ProdukterPage() {
         <div className="stats-bar">
           <div className="stat">
             <span className="stat-label">Totalt produkter</span>
-            <span className="stat-value">{data.length}</span>
+            <span className="stat-value">{fmtShort(data.length)}</span>
           </div>
           <div className="stat">
             <span className="stat-label">Kategorier</span>
@@ -143,7 +112,7 @@ export default function ProdukterPage() {
           {Object.entries(categoryStats).sort(([a], [b]) => a.localeCompare(b)).map(([cat, s]) => (
             <div key={cat} className="stat">
               <span className="stat-label">{cat}</span>
-              <span className="stat-value">{s.count}</span>
+              <span className="stat-value">{fmtShort(s.count)}</span>
               <span className="stat-sub">{s.brands.size} merker</span>
             </div>
           ))}
@@ -154,34 +123,25 @@ export default function ProdukterPage() {
         {loading ? (
           <TableSkeleton cols={5} label="Henter produkter..." />
         ) : error ? (
-          <div className="empty">
-            <div className="empty-icon">&#9888;</div>
-            <div className="empty-text">{error}</div>
-            <button className="tab active" style={{ marginTop: '1rem' }} onClick={loadData}>
-              Prøv igjen
-            </button>
-          </div>
+          <Message error title={error} action={{ label: 'Prøv igjen', onClick: retry }} />
         ) : filtered.length === 0 ? (
-          <div className="empty">
-            <div className="empty-icon">&#9678;</div>
-            <div className="empty-text">Ingen produkter funnet</div>
-          </div>
+          <Message title="Ingen produkter passer med filtrene">Prøv et annet søk, eller fjern et filter.</Message>
         ) : (
           <table>
             <thead>
               <tr>
-                <th onClick={() => handleSort('varenummer')} className={sortCol === 'varenummer' ? 'sorted' : ''} style={{ width: '120px' }}>
-                  Varenummer {renderSortIcon('varenummer')}
-                </th>
-                <th onClick={() => handleSort('produkt')} className={sortCol === 'produkt' ? 'sorted' : ''}>
-                  Produkt {renderSortIcon('produkt')}
-                </th>
-                <th onClick={() => handleSort('merke')} className={sortCol === 'merke' ? 'sorted' : ''} style={{ width: '160px' }}>
-                  Merke {renderSortIcon('merke')}
-                </th>
-                <th onClick={() => handleSort('kategori')} className={sortCol === 'kategori' ? 'sorted' : ''} style={{ width: '220px' }}>
-                  Kategori {renderSortIcon('kategori')}
-                </th>
+                <SortHeader col="varenummer" sort={sort} onSort={onSort} style={{ width: '120px' }}>
+                  Varenummer
+                </SortHeader>
+                <SortHeader col="produkt" sort={sort} onSort={onSort}>
+                  Produkt
+                </SortHeader>
+                <SortHeader col="merke" sort={sort} onSort={onSort} style={{ width: '160px' }}>
+                  Merke
+                </SortHeader>
+                <SortHeader col="kategori" sort={sort} onSort={onSort} style={{ width: '220px' }}>
+                  Kategori
+                </SortHeader>
                 <th style={{ width: '140px' }}>Sist oppdatert</th>
               </tr>
             </thead>

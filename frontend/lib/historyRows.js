@@ -1,4 +1,5 @@
 import { fetchAllRows } from './fetchAllRows.js'
+import { toSearchTerm } from './search.js'
 import { pivotIfNeeded, RETAILER_ID_COLS, PRICE_VAL_COLS } from './pivot.js'
 
 const META_COLS = ['produkt', 'kategori', 'merke']
@@ -53,7 +54,7 @@ export async function fetchHistoryRows(supabase, filter = {}) {
     if (filter.varenummer) {
       query = query.eq('varenummer', filter.varenummer)
     } else if (filter.produkt) {
-      const safe = filter.produkt.replace(/[(),.\\*"%_]/g, '')
+      const safe = toSearchTerm(filter.produkt)
       if (safe) query = query.ilike('produkt', `%${safe}%`)
     }
     if (filter.since) query = query.gte('dato', filter.since)

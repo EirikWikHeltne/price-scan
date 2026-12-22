@@ -1,6 +1,8 @@
 import { getSupabase } from '@/lib/supabaseServer'
+import { databaseError, jsonError, missingConfig } from '@/lib/apiError'
 import { cacheHeaders } from '@/lib/cacheHeaders'
 import { fetchHistoryRows, sinceDate } from '@/lib/historyRows'
+import { toSearchTerm } from '@/lib/search'
 import { NON_PRICE_COLS } from '@/lib/pivot'
 import { parseDager } from '@/lib/parseDager'
 
@@ -28,7 +30,7 @@ async function fetchCurrentPriceFallback(supabase, { varenummer, produkt }) {
   if (varenummer) {
     query = query.eq('varenummer', varenummer)
   } else if (produkt) {
-    const safe = produkt.replace(/[(),.\\*"%_]/g, '')
+    const safe = toSearchTerm(produkt)
     if (safe) query = query.ilike('produkt', `%${safe}%`)
   }
   const { data } = await query
@@ -40,7 +42,7 @@ export async function GET(request) {
   try {
     supabase = getSupabase()
   } catch {
-    return Response.json({ error: 'Server misconfiguration: missing env vars' }, { status: 500 })
+    return missingConfig()
   }
 
   const startedAt = performance.now()
@@ -48,6 +50,12 @@ export async function GET(request) {
   const produkt = searchParams.get('produkt')
   const varenummer = searchParams.get('varenummer')
   const dager = parseDager(searchParams.get('dager'), 30)
+
+  // Uten et produkt ville svaret vært hele prishistorikken: flere hundre
+  // tusen rader, hentet på nytt for hvem som helst som åpner adressen.
+  if (!varenummer?.trim() && !toSearchTerm(produkt)) {
+    return jsonError('Oppgi varenummer eller produkt', 400)
+  }
 
   const { data, error } = await fetchHistoryRows(supabase, {
     since: sinceDate(dager),
@@ -63,15 +71,11 @@ export async function GET(request) {
         if (rows) {
           return Response.json(rows, { headers: cacheHeaders(startedAt) })
         }
-      } catch (_) { /* ignore fallback errors */ }
+      } catch { /* ignore fallback errors */ }
 
-      return Response.json(
-        { error: 'Prishistorikk-tabellen finnes ikke ennå', code: 'TABLE_NOT_FOUND' },
-        { status: 404, headers: { 'Cache-Control': 'no-store' } }
-      )
+      return jsonError('Prishistorikk-tabellen finnes ikke ennå', 404, 'TABLE_NOT_FOUND')
     }
-    console.error('Supabase error:', error)
-    return Response.json({ error: 'Failed to fetch data' }, { status: 500 })
+    return databaseError(error)
   }
 
   // If prishistorikk exists but has no data for this product, fall back to prissammenligning

@@ -1,5 +1,7 @@
 import { getSupabase } from '@/lib/supabaseServer'
+import { missingConfig, databaseError } from '@/lib/apiError'
 import { cacheHeaders } from '@/lib/cacheHeaders'
+import { toSearchTerm } from '@/lib/search'
 import { fetchAllRows } from '@/lib/fetchAllRows'
 
 export const dynamic = 'force-dynamic'
@@ -9,17 +11,25 @@ export async function GET(request) {
   try {
     supabase = getSupabase()
   } catch {
-    return Response.json({ error: 'Server misconfiguration: missing env vars' }, { status: 500 })
+    return missingConfig()
   }
 
   const { searchParams } = new URL(request.url)
   const kategori = searchParams.get('kategori')
   const search = searchParams.get('search')
 
-  // Strip characters with special meaning in PostgREST filter syntax
-  const safe = search ? search.replace(/[(),.\\*"%_]/g, '') : ''
+  const safe = toSearchTerm(search)
 
   const startedAt = performance.now()
+
+  // Hele listen i én spørring. PGRST202: databasen har ikke funksjonen ennå
+  // (supabase_migration_category_rollup.sql), så les visningen side for side.
+  if (!safe && (!kategori || kategori === 'alle')) {
+    const { data, error } = await supabase.rpc('prisliste')
+    if (!error) return Response.json(data ?? [], { headers: cacheHeaders(startedAt) })
+    if (error.code !== 'PGRST202') return databaseError(error)
+  }
+
   const { data, error } = await fetchAllRows(() => {
     let query = supabase
       .from('prissammenligning')
@@ -38,8 +48,7 @@ export async function GET(request) {
   })
 
   if (error) {
-    console.error('Supabase error:', error)
-    return Response.json({ error: 'Failed to fetch data' }, { status: 500 })
+    return databaseError(error)
   }
   return Response.json(data, { headers: cacheHeaders(startedAt) })
 }

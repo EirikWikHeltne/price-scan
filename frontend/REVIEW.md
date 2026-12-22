@@ -1,6 +1,6 @@
 # Codebase Review: Karo Price Frontend
 
-_Last reviewed: 2026-11-15_
+_Last reviewed: 2026-12-22_
 
 The earlier round of issues (leaking debug endpoint, PostgREST filter injection,
 per-request Supabase clients, duplicated `RETAILERS` / `fmt` / `fetchAllRows` /
@@ -25,6 +25,15 @@ averages and charts, Ukesnitt and Kategoritrend averaging raw rows in the app
 (now done by the `ukesnitt` and `kategori_historikk` database functions), and Next.js caching Supabase responses indefinitely in its data cache
 (stale prices).
 
+The 2026-12 round fixed: Kategoritrend failing with a statement timeout at its
+default 90 days (now read from a table of daily sums, see
+`supabase_migration_category_rollup.sql`), errors being cached by the CDN,
+yesterday's prices shown after a new scrape, mobile table headings standing over
+the wrong column on the front page, sorting that needed a mouse, filters lost on
+reload, ties for the lowest price all credited to the first chain, and 16 known
+vulnerabilities in dependencies (Next.js 14 to 16, React 18 to 19). Loading,
+search, sorting and error messages are now shared hooks and components.
+
 ## Outstanding
 
 ### Performance / Architecture
@@ -39,6 +48,14 @@ averages and charts, Ukesnitt and Kategoritrend averaging raw rows in the app
 - **Functions run in `iad1` (US East).** If the Supabase project is in Europe,
   pin the functions next to it with `"regions"` in `vercel.json`.
 
+- **Some scraped prices look wrong.** On 2026-12-22, 111 prices were more than
+  2.5 times above or below the median of the other chains (Farmasiet 44, Apotera
+  37, Boots 13, Vitusapotek 11, Apotek 1 6). Boots had 899,40 kr on six unrelated
+  products (923040, 831241, 882799, 812091, 944997, 889840). A likely cause is
+  the whole-page price fallback in `scraper/scrapers/boots.py`, but this has not
+  been confirmed against the live pages. The app marks such prices with "Sjekk"
+  and lists them under "Prisavvik"; they still count in averages.
+
 ### Fonts
 - **Euclid Circular A is not bundled.** It is licensed, so the files are not in
   the repo; it only renders where it is installed locally, and everyone else
@@ -50,5 +67,5 @@ averages and charts, Ukesnitt and Kategoritrend averaging raw rows in the app
 - **No TypeScript** — plain JS with no type checking.
 
 ### Minor
-- Inline styles are scattered through the page components (especially
-  `historikk/page.js`), mixed with the single global stylesheet.
+- Inline styles are scattered through the page components, mixed with the single
+  global stylesheet.

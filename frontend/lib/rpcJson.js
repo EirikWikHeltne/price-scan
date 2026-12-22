@@ -1,4 +1,5 @@
 import { getSupabase } from '@/lib/supabaseServer'
+import { databaseError, jsonError, missingConfig } from '@/lib/apiError'
 import { cacheHeaders } from '@/lib/cacheHeaders'
 import { parseDager } from '@/lib/parseDager'
 import { branchArgs } from '@/lib/branchArgs'
@@ -17,7 +18,7 @@ export async function respondWithRpc(request, fn, defaultDager, { unfilteredFall
   try {
     supabase = getSupabase()
   } catch {
-    return Response.json({ error: 'Server misconfiguration: missing env vars' }, { status: 500 })
+    return missingConfig()
   }
 
   const { searchParams } = new URL(request.url)
@@ -32,12 +33,11 @@ export async function respondWithRpc(request, fn, defaultDager, { unfilteredFall
   }
 
   if (error) {
-    console.error('Supabase error:', error)
-    const missing = error.code === 'PGRST202'
-    return Response.json(
-      { error: missing ? `Databasefunksjonen ${fn} mangler eller er utdatert. Kjør SQL-migreringene i rotmappen.` : 'Failed to fetch data' },
-      { status: 500, headers: { 'Cache-Control': 'no-store' } }
-    )
+    if (error.code === 'PGRST202') {
+      console.error('Supabase error:', error)
+      return jsonError(`Databasefunksjonen ${fn} mangler eller er utdatert. Kjør SQL-migreringene i rotmappen.`, 500)
+    }
+    return databaseError(error)
   }
 
   return Response.json(Array.isArray(data) ? data : [], { headers: cacheHeaders(startedAt) })

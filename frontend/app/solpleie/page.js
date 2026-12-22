@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect, useMemo, useDeferredValue } from 'react'
+import { useState, useMemo, useDeferredValue } from 'react'
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, Cell,
@@ -8,9 +8,14 @@ import { CHART_ANIM } from '@/lib/chartTheme'
 import Header from '@/components/Header'
 import Footer from '@/components/Footer'
 import { TableSkeleton } from '@/components/Skeleton'
-import { fetchJson } from '@/lib/fetchJson'
 import { matchesSearch } from '@/lib/search'
 import { compareValues } from '@/lib/sort'
+import { useSort } from '@/lib/useSort'
+import SortHeader from '@/components/SortHeader'
+import ShowMore, { ROW_STEP } from '@/components/ShowMore'
+import { useJsonRows } from '@/lib/useJsonRows'
+import SearchField from '@/components/SearchField'
+import Message from '@/components/Message'
 import { deriveRetailers } from '@/lib/retailers'
 import { isSunCare } from '@/lib/categories'
 import { fmt } from '@/lib/format'
@@ -52,35 +57,29 @@ function ProductAvgTooltip({ active, payload }) {
 
 const MAX_CHART_BARS = 40
 
+// Tall sorteres høyest først, tekst fra A
+const firstDir = col => (col === 'produkt' || col === 'varenummer' ? 'asc' : 'desc')
+
+// Recharts bryter lange navn over flere linjer, som da overlapper naboen.
+function NameTick({ x, y, payload }) {
+  return (
+    <text x={x} y={y} dy="0.35em" textAnchor="end" fontSize={12} fill="var(--text-muted)">
+      {payload.value}
+    </text>
+  )
+}
+
 export default function SolpleiePage() {
-  const [data, setData]       = useState([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError]     = useState(null)
+  const { rows: data, loading, error, retry } = useJsonRows('/api/priser')
   const [search, setSearch]   = useState('')
   const deferredSearch = useDeferredValue(search)
   const [merke, setMerke]     = useState('alle')
   const [scope, setScope]     = useState('solpleie') // 'solpleie' | 'alle'
-  const [sortCol, setSortCol] = useState('snitt')
-  const [sortDir, setSortDir] = useState('desc')
+  const [sort, onSort]        = useSort('snitt', 'desc', firstDir)
+
+  const [rowLimit, setRowLimit] = useState(ROW_STEP)
 
   const lastUpdated = useLastUpdated(data)
-
-  useEffect(() => {
-    async function load() {
-      setLoading(true)
-      setError(null)
-      try {
-        const json = await fetchJson('/api/priser')
-        setData(Array.isArray(json) ? json : [])
-      } catch (e) {
-        console.error(e)
-        setError('Kunne ikke hente priser. Prøv igjen.')
-        setData([])
-      }
-      setLoading(false)
-    }
-    load()
-  }, [])
 
   // Finnes det i det hele tatt solpleie-kategorier i datagrunnlaget?
   const hasSunCare = useMemo(() => data.some(isSunCare), [data])
@@ -115,15 +114,15 @@ export default function SolpleiePage() {
     const calcCols = { laveste: 'min', hoyeste: 'max', snitt: 'avg', spread: 'spread', spreadPct: 'spreadPct' }
     return [...d].sort((a, b) => {
       let av, bv
-      if (calcCols[sortCol]) {
-        av = a._calc[calcCols[sortCol]]
-        bv = b._calc[calcCols[sortCol]]
+      if (calcCols[sort.col]) {
+        av = a._calc[calcCols[sort.col]]
+        bv = b._calc[calcCols[sort.col]]
       } else {
-        av = a[sortCol]; bv = b[sortCol]
+        av = a[sort.col]; bv = b[sort.col]
       }
-      return compareValues(av, bv, sortDir)
+      return compareValues(av, bv, sort.dir)
     })
-  }, [enriched, activeMerke, deferredSearch, sortCol, sortDir])
+  }, [enriched, activeMerke, deferredSearch, sort])
 
   // Data for snittpris-grafen: ett produkt per stolpe, sortert på snittpris.
   const avgChartData = useMemo(() => {
@@ -131,7 +130,7 @@ export default function SolpleiePage() {
       .filter(r => r._calc.avg != null)
       .map(r => ({
         fullName: r.produkt,
-        name: (r.produkt || '').length > 32 ? r.produkt.slice(0, 32) + '…' : (r.produkt || ''),
+        name: (r.produkt || '').length > 26 ? r.produkt.slice(0, 25).trimEnd() + '…' : (r.produkt || ''),
         avg: +r._calc.avg.toFixed(2),
         min: r._calc.min,
         max: r._calc.max,
@@ -167,16 +166,6 @@ export default function SolpleiePage() {
 
     return { skus: filtered.length, avgPrice, avgLow, avgSpread, topCheapest, topCount, coverage }
   }, [filtered, retailers])
-
-  function handleSort(col) {
-    if (sortCol === col) setSortDir(d => d === 'asc' ? 'desc' : 'asc')
-    else { setSortCol(col); setSortDir(col === 'produkt' || col === 'varenummer' ? 'asc' : 'desc') }
-  }
-
-  const renderSortIcon = (col) => {
-    if (sortCol !== col) return <span style={{ opacity: 0.3 }}>↕</span>
-    return <span>{sortDir === 'asc' ? '↑' : '↓'}</span>
-  }
 
   const scopeLabel = scope === 'solpleie' && hasSunCare ? 'solpleie' : 'alle produkter'
 
@@ -233,25 +222,16 @@ export default function SolpleiePage() {
       <div className="compare-intro">
         <h2 className="compare-title">Priskart – Solpleie</h2>
         <p className="compare-desc">
-          Prisoversikt per SKU på tvers av apotekkjedene, med graf for å sammenligne gjennomsnittspris. Last ned til Excel for videre analyse.
+          Prisoversikt per produkt på tvers av apotekkjedene, med graf for å sammenligne gjennomsnittspris. Last ned til Excel for videre analyse.
         </p>
       </div>
 
       <div className="controls">
-        <div className="search-wrap">
-          <span className="search-icon">&#x1F50D;</span>
-          <input
-            className="search-input"
-            type="search"
-            aria-label="Søk"
-            placeholder="Søk produkt, merke, varenr..."
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-          />
-        </div>
+        <SearchField value={search} onChange={setSearch} />
         <div className="filter-tabs">
           <button
-            className={`tab ${scope === 'solpleie' ? 'active' : ''}`}
+            aria-pressed={scope === 'solpleie'}
+              className={`tab ${scope === 'solpleie' ? 'active' : ''}`}
             onClick={() => setScope('solpleie')}
             disabled={!hasSunCare}
             title={hasSunCare ? '' : 'Ingen solpleie-kategori funnet i dataene'}
@@ -259,7 +239,8 @@ export default function SolpleiePage() {
             Solpleie
           </button>
           <button
-            className={`tab ${scope === 'alle' ? 'active' : ''}`}
+            aria-pressed={scope === 'alle'}
+              className={`tab ${scope === 'alle' ? 'active' : ''}`}
             onClick={() => setScope('alle')}
           >
             Alle produkter
@@ -275,7 +256,7 @@ export default function SolpleiePage() {
           {brands.map(b => <option key={b} value={b}>{b}</option>)}
         </select>
         <div className="controls-right">
-          <span className="count-badge">{filtered.length} SKU-er</span>
+          <span className="count-badge">{filtered.length} produkter</span>
           <button
             className="btn-excel"
             onClick={downloadExcel}
@@ -289,7 +270,7 @@ export default function SolpleiePage() {
       {scope === 'solpleie' && !hasSunCare && !loading && data.length > 0 && (
         <div className="time-filter-bar">
           <span className="time-filter-label" style={{ color: 'var(--amber)' }}>
-            Fant ingen egen solpleie-kategori i dataene – viser alle produkter. Gi beskjed om hva kategorien heter, så låser jeg kartet til den.
+            Fant ingen egen solpleie-kategori i dataene – viser alle produkter.
           </span>
         </div>
       )}
@@ -297,7 +278,7 @@ export default function SolpleiePage() {
       {stats && !loading && (
         <div className="stats-bar">
           <div className="stat">
-            <span className="stat-label">SKU-er</span>
+            <span className="stat-label">Produkter</span>
             <span className="stat-value">{stats.skus}</span>
           </div>
           <div className="stat">
@@ -309,21 +290,21 @@ export default function SolpleiePage() {
             <span className="stat-value">{fmt(stats.avgLow)} kr</span>
           </div>
           <div className="stat">
-            <span className="stat-label">Snitt spread</span>
+            <span className="stat-label">Snitt prisforskjell</span>
             <span className="stat-value">{fmt(stats.avgSpread)} kr</span>
           </div>
           {stats.topCheapest && (
             <div className="stat">
               <span className="stat-label">Billigst oftest</span>
               <span className="stat-value" style={{ color: stats.topCheapest.color }}>{stats.topCheapest.label}</span>
-              <span className="stat-sub">{stats.topCount} av {stats.skus} SKU-er</span>
+              <span className="stat-sub">{stats.topCount} av {stats.skus} produkter</span>
             </div>
           )}
           {stats.coverage?.map(r => (
             <div key={r.key} className="stat">
               <span className="stat-label" style={{ color: r.color }}>{r.label}</span>
               <span className="stat-value">{r.count}</span>
-              <span className="stat-sub">SKU-er med pris</span>
+              <span className="stat-sub">produkter med pris</span>
             </div>
           ))}
         </div>
@@ -346,7 +327,7 @@ export default function SolpleiePage() {
                 <CartesianGrid stroke="var(--karo-gridline)" strokeWidth={0.75} horizontal={false} />
                 <XAxis
                   type="number"
-                  tick={{ fontSize: 11, fontFamily: 'inherit' }}
+                  tick={{ fontSize: 12, fontFamily: 'inherit' }}
                   axisLine={false}
                   tickLine={false}
                   tickFormatter={v => `${v} kr`}
@@ -354,8 +335,9 @@ export default function SolpleiePage() {
                 <YAxis
                   dataKey="name"
                   type="category"
-                  width={190}
-                  tick={{ fontSize: 10, fontFamily: 'inherit' }}
+                  width={210}
+                  tick={<NameTick />}
+                  interval={0}
                   axisLine={false}
                   tickLine={false}
                 />
@@ -373,54 +355,44 @@ export default function SolpleiePage() {
         {loading ? (
           <TableSkeleton cols={7} label="Henter priser..." />
         ) : error ? (
-          <div className="empty">
-            <div className="empty-icon">&#9888;</div>
-            <div className="empty-text">{error}</div>
-          </div>
+          <Message error title={error} action={{ label: 'Prøv igjen', onClick: retry }} />
         ) : filtered.length === 0 ? (
-          <div className="empty">
-            <div className="empty-icon">&#9678;</div>
-            <div className="empty-text">
-              {data.length === 0 ? 'Ingen produkter i datagrunnlaget' : 'Ingen SKU-er matcher søket'}
-            </div>
-          </div>
+          <Message title="Ingen produkter passer med filtrene">Prøv et annet søk, eller velg alle merker.</Message>
         ) : (
           <table>
             <thead>
               <tr>
-                <th onClick={() => handleSort('varenummer')} className={sortCol === 'varenummer' ? 'sorted' : ''} style={{ width: '110px' }}>
-                  Varenummer {renderSortIcon('varenummer')}
-                </th>
-                <th onClick={() => handleSort('produkt')} className={sortCol === 'produkt' ? 'sorted' : ''}>
-                  Produkt {renderSortIcon('produkt')}
-                </th>
+                <SortHeader col="varenummer" sort={sort} onSort={onSort} style={{ width: '110px' }}>
+                  Varenummer
+                </SortHeader>
+                <SortHeader col="produkt" sort={sort} onSort={onSort}>
+                  Produkt
+                </SortHeader>
                 {retailers.map(r => (
-                  <th key={r.key} onClick={() => handleSort(r.key)} className={`th-price ${sortCol === r.key ? 'sorted' : ''}`} style={{ textAlign: 'right' }}>
-                    <div className="retailer-header" style={{ justifyContent: 'flex-end' }}>
-                      <span className="retailer-dot" style={{ background: r.color }}></span>
-                      <span className="retailer-label">{r.label}</span> {renderSortIcon(r.key)}
-                    </div>
-                  </th>
+                  <SortHeader key={r.key} col={r.key} sort={sort} onSort={onSort} align="right" className="th-price">
+                    <span className="retailer-dot" style={{ background: r.color }}></span>
+                    <span className="retailer-label">{r.label}</span>
+                  </SortHeader>
                 ))}
-                <th onClick={() => handleSort('laveste')} className={sortCol === 'laveste' ? 'sorted' : ''} style={{ textAlign: 'right' }}>
-                  Lavest {renderSortIcon('laveste')}
-                </th>
-                <th onClick={() => handleSort('snitt')} className={sortCol === 'snitt' ? 'sorted' : ''} style={{ textAlign: 'right' }}>
-                  Snitt {renderSortIcon('snitt')}
-                </th>
-                <th onClick={() => handleSort('spread')} className={sortCol === 'spread' ? 'sorted' : ''} style={{ textAlign: 'right' }}>
-                  Spread {renderSortIcon('spread')}
-                </th>
+                <SortHeader col="laveste" sort={sort} onSort={onSort} align="right">
+                  Lavest
+                </SortHeader>
+                <SortHeader col="snitt" sort={sort} onSort={onSort} align="right">
+                  Snitt
+                </SortHeader>
+                <SortHeader col="spread" sort={sort} onSort={onSort} align="right">
+                  Forskjell
+                </SortHeader>
                 <th style={{ textAlign: 'right', width: '130px' }}>Billigst kjede</th>
               </tr>
             </thead>
             <tbody>
-              {filtered.map(row => {
+              {filtered.slice(0, rowLimit).map(row => {
                 const c = row._calc
                 return (
                   <tr key={row.id}>
                     <td>
-                      <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                      <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
                         {row.varenummer || '—'}
                       </span>
                     </td>
@@ -455,7 +427,7 @@ export default function SolpleiePage() {
                         <span className="price-val">{fmt(c.avg)}</span>
                       ) : <span className="price-null">—</span>}
                     </td>
-                    <td className="td-diff" data-label="Spread">
+                    <td className="td-diff" data-label="Forskjell">
                       {c.spread != null && c.spread > 0 ? (
                         <span className="diff-val diff-pos">
                           +{fmt(c.spread)}{c.spreadPct != null ? ` (${c.spreadPct.toFixed(0)}%)` : ''}
@@ -479,6 +451,14 @@ export default function SolpleiePage() {
               })}
             </tbody>
           </table>
+        )}
+        {!loading && !error && (
+          <ShowMore
+            shown={Math.min(rowLimit, filtered.length)}
+            total={filtered.length}
+            onMore={() => setRowLimit(n => n + ROW_STEP)}
+            onAll={() => setRowLimit(Infinity)}
+          />
         )}
       </div>
 
