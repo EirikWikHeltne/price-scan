@@ -21,11 +21,14 @@ function formatUpdated(date) {
   return date.toLocaleDateString('nb-NO', { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
-export default function Header({ active, lastUpdated, showLastUpdated = true }) {
+export default function Header({ active, lastUpdated }) {
   const [mobileNav, setMobileNav] = useState(false)
   const updatedLabel = formatUpdated(lastUpdated)
+  const title = NAV_ITEMS.find(item => item.href === active)?.label
 
   return (
+    <>
+    <a className="skip-link" href="#innhold">Hopp til innholdet</a>
     <header className="header">
       <div className="header-left">
         <Link href="/" className="header-logo" aria-label="Karo Priser, til forsiden">
@@ -35,7 +38,7 @@ export default function Header({ active, lastUpdated, showLastUpdated = true }) 
         </Link>
         <div className="header-sub">Prisovervåking</div>
       </div>
-      {showLastUpdated && updatedLabel && (
+      {updatedLabel && (
         <div className="header-meta-mobile">
           <span className="header-dot"></span>
           {`Oppdatert ${updatedLabel}`}
@@ -67,13 +70,15 @@ export default function Header({ active, lastUpdated, showLastUpdated = true }) 
             )
           ))}
         </nav>
-        {showLastUpdated && (
+        {updatedLabel && (
           <div className="header-meta">
             <span className="header-dot"></span>
-            {updatedLabel ? `Oppdatert ${updatedLabel}` : 'Laster...'}
+            Oppdatert {updatedLabel}
           </div>
         )}
       </div>
     </header>
+    <h1 id="innhold" tabIndex={-1} className="sr-only">{title}</h1>
+    </>
   )
 }

@@ -15,31 +15,31 @@ const fallbackFont = Figtree({
 })
 
 export const metadata = {
-  title: 'PrisScanner — Sammenlign apotekpriser',
+  metadataBase: new URL('https://karo-price-frontend.vercel.app'),
+  title: { default: 'Karo Priser: sammenlign apotekpriser', template: '%s | Karo Priser' },
   description: 'Sammenlign apotekpriser på tvers av norske apotek.',
   icons: {
     icon: '/logo.svg',
     apple: '/logo.svg',
   },
   openGraph: {
-    title: 'PrisScanner — Sammenlign apotekpriser',
+    title: 'Karo Priser: sammenlign apotekpriser',
     description: 'Sammenlign apotekpriser på tvers av norske apotek.',
     images: [{ url: '/og-image.png', width: 1200, height: 630 }],
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'PrisScanner — Sammenlign apotekpriser',
+    title: 'Karo Priser: sammenlign apotekpriser',
     description: 'Sammenlign apotekpriser på tvers av norske apotek.',
     images: ['/og-image.png'],
   },
 }
 
+export const viewport = { themeColor: '#110B36' }
+
 export default function RootLayout({ children }) {
   return (
     <html lang="nb" className={fallbackFont.variable}>
-      <head>
-        <meta name="theme-color" content="#110B36" />
-      </head>
       <body>{children}</body>
     </html>
   )

@@ -1,4 +1,5 @@
 import { getSupabase } from '@/lib/supabaseServer'
+import { missingConfig, databaseError } from '@/lib/apiError'
 import { cacheHeaders } from '@/lib/cacheHeaders'
 import { fetchAllRows } from '@/lib/fetchAllRows'
 
@@ -9,7 +10,7 @@ export async function GET() {
   try {
     supabase = getSupabase()
   } catch {
-    return Response.json({ error: 'Server misconfiguration: missing env vars' }, { status: 500 })
+    return missingConfig()
   }
 
   const startedAt = performance.now()
@@ -30,8 +31,7 @@ export async function GET() {
   }
 
   if (error) {
-    console.error('Supabase error:', error)
-    return Response.json({ error: 'Failed to fetch data' }, { status: 500 })
+    return databaseError(error)
   }
 
   return Response.json(data, { headers: cacheHeaders(startedAt) })

@@ -12,10 +12,12 @@ export default function CategoryFilter({ rows, value, onChange, allowAll = true,
 
   return (
     <>
-      <div className="filter-tabs">
+      <div className="filter-tabs" role="group" aria-label="Kategori">
         {tabs.map(k => (
           <button
             key={k}
+            type="button"
+            aria-pressed={value.kategori === k}
             className={`tab ${value.kategori === k ? 'active' : ''}`}
             onClick={() => onChange(setLevel(value, 'kategori', k))}
           >

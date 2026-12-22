@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect, useMemo, useCallback, useDeferredValue, useRef } from 'react'
+import { useState, useMemo, useDeferredValue } from 'react'
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
   ResponsiveContainer,
@@ -7,11 +7,16 @@ import {
 import { CHART_ANIM, PRICE_DOMAIN } from '@/lib/chartTheme'
 import Header from '@/components/Header'
 import Footer from '@/components/Footer'
-import { fetchJson } from '@/lib/fetchJson'
+import { useJsonRows } from '@/lib/useJsonRows'
+import { useUrlFilters } from '@/lib/useUrlFilters'
+import { priceOutliers } from '@/lib/outliers'
+import SearchField from '@/components/SearchField'
+import Message from '@/components/Message'
+import OutlierMark from '@/components/OutlierMark'
 import { deriveRetailers } from '@/lib/retailers'
 import CategoryFilter from '@/components/CategoryFilter'
 import { NO_FILTER, matchesLevels } from '@/lib/categories'
-import { fmt, fmtDate, fmtDateShort } from '@/lib/format'
+import { fmt, fmtDate, fmtDateShort, fmtShort } from '@/lib/format'
 import { useLastUpdated } from '@/lib/useLastUpdated'
 import { matchesSearch } from '@/lib/search'
 
@@ -43,78 +48,39 @@ function HistoryTooltip({ active, payload, label }) {
 // søk eller kategorivalg.
 const MAX_LISTED = 200
 
+const FILTERS = { vare: '' }
+
 export default function HistorikkPage() {
-  const [products, setProducts] = useState([])
-  const [historyData, setHistoryData] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [historyLoading, setHistoryLoading] = useState(false)
-  const [selectedProduct, setSelectedProduct] = useState(null)
+  const { rows: products, loading, error: productsError, retry: retryProducts } = useJsonRows('/api/priser')
+  const [filters, setFilters] = useUrlFilters(FILTERS)
   const [dager, setDager] = useState(30)
   const [cat, setCat] = useState(NO_FILTER)
   const [search, setSearch] = useState('')
   const deferredSearch = useDeferredValue(search)
-  const [tableNotFound, setTableNotFound] = useState(false)
-  const [historyError, setHistoryError] = useState(null)
   const [sidebarOpen, setSidebarOpen] = useState(true)
 
   const lastUpdated = useLastUpdated(products)
 
-  // Produktliste med nåværende priser (deles med Tabell-siden via cache)
-  useEffect(() => {
-    fetchJson('/api/priser')
-      .catch(() => [])
-      .then(productData => {
-        setProducts(Array.isArray(productData) ? productData : [])
-        setLoading(false)
-      })
-  }, [])
-
-  // Fetch history when product is selected
-  // Teller opp for hvert kall, slik at et tregt svar for et tidligere valgt
-  // produkt ikke overskriver grafen for det som er valgt nå.
-  const requestId = useRef(0)
-
-  const fetchHistory = useCallback(async (product) => {
-    if (!product) return
-    const id = ++requestId.current
-    const isStale = () => id !== requestId.current
-    setHistoryLoading(true)
-    setTableNotFound(false)
-    setHistoryError(null)
-    try {
-      const params = new URLSearchParams()
-      if (product.varenummer) params.set('varenummer', product.varenummer)
-      else params.set('produkt', product.produkt)
-      params.set('dager', dager.toString())
-
-      const json = await fetchJson(`/api/historikk?${params}`)
-      if (isStale()) return
-
-      if (json.code === 'TABLE_NOT_FOUND') {
-        setTableNotFound(true)
-        setHistoryData([])
-      } else if (Array.isArray(json)) {
-        setHistoryData(json)
-      } else {
-        setHistoryError(json.error || 'Kunne ikke hente prishistorikk')
-        setHistoryData([])
-      }
-    } catch {
-      if (isStale()) return
-      setHistoryError('Kunne ikke hente prishistorikk. Prøv igjen.')
-      setHistoryData([])
-    }
-    setHistoryLoading(false)
-  }, [dager])
-
-  useEffect(() => {
-    if (selectedProduct) fetchHistory(selectedProduct)
-  }, [selectedProduct, fetchHistory])
+  // Valgt produkt ligger i adressen (?vare=), så grafen kan lenkes til.
+  const selectedProduct = useMemo(
+    () => products.find(p => String(p.varenummer) === filters.vare) ?? null,
+    [products, filters.vare]
+  )
+  const {
+    rows: historyData, loading: historyLoading, error: historyError, code: historyCode, retry: retryHistory,
+  } = useJsonRows(
+    selectedProduct ? `/api/historikk?${new URLSearchParams({ varenummer: selectedProduct.varenummer, dager })}` : null
+  )
 
   const retailers = useMemo(() => {
     const all = [...products, ...historyData]
     return deriveRetailers(all)
   }, [products, historyData])
+
+  const outliers = useMemo(
+    () => priceOutliers(selectedProduct, retailers.map(r => r.key)),
+    [selectedProduct, retailers]
+  )
 
   const filteredProducts = useMemo(() => {
     let d = products
@@ -139,11 +105,9 @@ export default function HistorikkPage() {
   }, [historyData, retailers])
 
   function handleProductSelect(p) {
-    setSelectedProduct(p)
-    // On mobile, collapse sidebar after selection
-    if (typeof window !== 'undefined' && window.innerWidth <= 768) {
-      setSidebarOpen(false)
-    }
+    setFilters({ vare: String(p.varenummer) })
+    // På mobil ligger listen over grafen: lukk den når valget er gjort
+    if (window.innerWidth <= 768) setSidebarOpen(false)
   }
 
   return (
@@ -151,43 +115,37 @@ export default function HistorikkPage() {
       <Header active="/historikk" lastUpdated={lastUpdated} />
 
       <div className="controls">
-        <div className="search-wrap">
-          <span className="search-icon">&#x1F50D;</span>
-          <input
-            className="search-input"
-            type="search"
-            aria-label="Søk"
-            placeholder="Søk produkt, merke, varenr..."
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-          />
-        </div>
+        <SearchField value={search} onChange={setSearch} />
         <CategoryFilter rows={products} value={cat} onChange={setCat} />
       </div>
 
       <div className="historikk-layout">
         {/* Product list sidebar */}
         <div className={`historikk-sidebar ${!sidebarOpen ? 'collapsed' : ''}`}>
-          <button className="historikk-sidebar-header" onClick={() => setSidebarOpen(!sidebarOpen)} style={{ cursor: 'pointer', background: 'none', border: 'none', width: '100%', textAlign: 'left', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.1em', color: 'var(--text-faint)' }}>
-              Velg produkt ({filteredProducts.length})
-            </span>
-            <span style={{ fontSize: '0.7rem', color: 'var(--text-faint)' }}>{sidebarOpen ? '▲' : '▼'}</span>
+          <button
+            type="button"
+            className="historikk-sidebar-header"
+            onClick={() => setSidebarOpen(!sidebarOpen)}
+            aria-expanded={sidebarOpen}
+          >
+            <span>Velg produkt ({fmtShort(filteredProducts.length)})</span>
+            <span aria-hidden="true">{sidebarOpen ? '▲' : '▼'}</span>
           </button>
           {sidebarOpen && (
             <>
               {loading ? (
                 <div className="loading"><div className="spinner"></div> Laster...</div>
+              ) : productsError ? (
+                <Message compact error title={productsError} action={{ label: 'Prøv igjen', onClick: retryProducts }} />
               ) : filteredProducts.length === 0 ? (
-                <div className="empty" style={{ padding: '2rem' }}>
-                  <div className="empty-text">Ingen produkter funnet</div>
-                </div>
+                <Message compact title="Ingen produkter passer med filtrene" />
               ) : (
                 <div className="historikk-product-list">
                   {filteredProducts.slice(0, MAX_LISTED).map(p => (
                     <button
                       key={p.id}
                       className={`historikk-product-item ${selectedProduct?.id === p.id ? 'active' : ''}`}
+                      aria-current={selectedProduct?.id === p.id ? 'true' : undefined}
                       onClick={() => handleProductSelect(p)}
                     >
                       <div className="product-name">{p.produkt}</div>
@@ -209,10 +167,13 @@ export default function HistorikkPage() {
         {/* Chart area */}
         <div className="historikk-main">
           {!selectedProduct ? (
-            <div className="empty" style={{ padding: '4rem' }}>
-              <div className="empty-icon">&#9716;</div>
-              <div className="empty-text">Velg et produkt fra listen for å se prishistorikk</div>
-            </div>
+            filters.vare && loading ? (
+              <div className="loading"><div className="spinner"></div> Henter produktet...</div>
+            ) : (
+              <Message title={filters.vare && !productsError ? `Fant ikke varenummer ${filters.vare}` : 'Ingen produkt valgt'}>
+                Velg et produkt fra listen for å se prishistorikken.
+              </Message>
+            )
           ) : (
             <>
               <div className="historikk-chart-header">
@@ -224,7 +185,8 @@ export default function HistorikkPage() {
                   {TIME_RANGES.map(r => (
                     <button
                       key={r.value}
-                      className={`tab ${dager === r.value ? 'active' : ''}`}
+                      aria-pressed={dager === r.value}
+              className={`tab ${dager === r.value ? 'active' : ''}`}
                       onClick={() => setDager(r.value)}
                     >
                       {r.label}
@@ -246,53 +208,32 @@ export default function HistorikkPage() {
                           ? `${fmt(selectedProduct[r.key])} kr`
                           : '—'}
                       </span>
+                      {outliers.includes(r.key) && <OutlierMark />}
                     </div>
                   ))}
                 </div>
               </div>
 
               {historyError ? (
-                <div className="chart-card" style={{ marginTop: '1rem' }}>
-                  <div className="empty" style={{ padding: '3rem' }}>
-                    <div className="empty-icon">&#9888;</div>
-                    <div className="empty-text">{historyError}</div>
-                    <button
-                      className="tab active"
-                      style={{ marginTop: '1rem' }}
-                      onClick={() => fetchHistory(selectedProduct)}
-                    >
-                      Prøv igjen
-                    </button>
-                  </div>
-                </div>
-              ) : tableNotFound ? (
-                <div className="chart-card" style={{ marginTop: '1rem' }}>
-                  <div className="empty" style={{ padding: '3rem' }}>
-                    <div className="empty-icon">&#128202;</div>
-                    <div className="empty-text">Prishistorikk er ikke tilgjengelig ennå</div>
-                    <p style={{ color: 'var(--text-muted)', fontSize: '0.75rem', marginTop: '0.5rem' }}>
-                      Historiske prisdata vil vises her når data er tilgjengelig.
-                    </p>
-                  </div>
+                <div className="chart-card chart-card-stacked">
+                  {historyCode === 'TABLE_NOT_FOUND' ? (
+                    <Message compact title="Prishistorikk er ikke tilgjengelig ennå">Den vises her når databasen er satt opp.</Message>
+                  ) : (
+                    <Message compact error title={historyError} action={{ label: 'Prøv igjen', onClick: retryHistory }} />
+                  )}
                 </div>
               ) : historyLoading ? (
-                <div className="chart-card" style={{ marginTop: '1rem' }} role="status" aria-label="Henter prishistorikk">
+                <div className="chart-card chart-card-stacked" role="status" aria-label="Henter prishistorikk">
                   <span className="skeleton skeleton-title" />
                   <span className="skeleton skeleton-line skeleton-line-short" />
                   <span className="skeleton skeleton-chart" style={{ height: 350 }} />
                 </div>
               ) : chartData.length === 0 ? (
-                <div className="chart-card" style={{ marginTop: '1rem' }}>
-                  <div className="empty" style={{ padding: '3rem' }}>
-                    <div className="empty-icon">&#128202;</div>
-                    <div className="empty-text">Ingen historiske data for dette produktet</div>
-                    <p style={{ color: 'var(--text-muted)', fontSize: '0.75rem', marginTop: '0.5rem' }}>
-                      Det finnes ingen prishistorikk for den valgte perioden.
-                    </p>
-                  </div>
+                <div className="chart-card chart-card-stacked">
+                  <Message compact title="Ingen priser i perioden">Velg en lengre periode.</Message>
                 </div>
               ) : (
-                <div className="chart-card" style={{ marginTop: '1rem' }}>
+                <div className="chart-card chart-card-stacked">
                   <h3 className="chart-title">Prisutvikling</h3>
                   <p className="chart-desc">{chartData.length} datapunkter i perioden</p>
                   <ResponsiveContainer width="100%" height={350}>
@@ -300,13 +241,13 @@ export default function HistorikkPage() {
                       <CartesianGrid stroke="var(--karo-gridline)" strokeWidth={0.75} />
                       <XAxis
                         dataKey="dato"
-                        tick={{ fontSize: 10, fontFamily: 'inherit' }}
+                        tick={{ fontSize: 12, fontFamily: 'inherit' }}
                         axisLine={false}
                         tickLine={false}
                         tickFormatter={fmtDateShort}
                       />
                       <YAxis
-                        tick={{ fontSize: 11, fontFamily: 'inherit' }}
+                        tick={{ fontSize: 12, fontFamily: 'inherit' }}
                         axisLine={false}
                         tickLine={false}
                         width={55}
@@ -315,13 +256,13 @@ export default function HistorikkPage() {
                       />
                       <Tooltip content={<HistoryTooltip />} />
                       <Legend
-                        wrapperStyle={{ fontSize: '0.75rem', fontFamily: 'inherit' }}
+                        wrapperStyle={{ fontSize: '0.8rem', fontFamily: 'inherit' }}
                       />
                       {retailers.map(r => (
                         <Line
                           {...CHART_ANIM}
                           key={r.key}
-                          type="monotone"
+                          type="stepAfter"
                           dataKey={r.key}
                           name={r.label}
                           stroke={r.color}
@@ -334,7 +275,7 @@ export default function HistorikkPage() {
                     </LineChart>
                   </ResponsiveContainer>
                   {chartData.length === 1 && (
-                    <p style={{ color: 'var(--text-muted)', fontSize: '0.75rem', marginTop: '0.75rem', textAlign: 'center' }}>
+                    <p style={{ color: 'var(--text-muted)', fontSize: '0.8rem', marginTop: '0.75rem', textAlign: 'center' }}>
                       Kun nåværende priser tilgjengelig — historiske data vil bygges opp over tid.
                     </p>
                   )}
@@ -343,7 +284,7 @@ export default function HistorikkPage() {
 
               {/* History table */}
               {chartData.length > 0 && (
-                <div className="chart-card" style={{ marginTop: '1rem' }}>
+                <div className="chart-card chart-card-stacked">
                   <h3 className="chart-title">Prisdata</h3>
                   <div className="table-wrap" style={{ padding: 0 }}>
                     <table>

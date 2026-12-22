@@ -1,36 +1,23 @@
 'use client'
-import { useState, useEffect, useMemo, useCallback } from 'react'
+import { useState, useMemo, useCallback } from 'react'
 import Header from '@/components/Header'
 import Footer from '@/components/Footer'
-import { fetchJson } from '@/lib/fetchJson'
 import { deriveRetailers } from '@/lib/retailers'
 import { fmt } from '@/lib/format'
 import { useLastUpdated } from '@/lib/useLastUpdated'
 import { matchesSearch } from '@/lib/search'
+import { priceOutliers } from '@/lib/outliers'
+import OutlierMark from '@/components/OutlierMark'
+import { useJsonRows } from '@/lib/useJsonRows'
+import SearchField from '@/components/SearchField'
+import Message from '@/components/Message'
 
 export default function SammenlignPage() {
-  const [allProducts, setAllProducts] = useState([])
-  const [loading, setLoading] = useState(true)
+  const { rows: allProducts, loading, error, retry } = useJsonRows('/api/priser')
   const [search, setSearch] = useState('')
   const [basket, setBasket] = useState([])
-  const [error, setError] = useState(null)
 
   const lastUpdated = useLastUpdated(allProducts)
-
-  useEffect(() => {
-    async function load() {
-      setError(null)
-      try {
-        const json = await fetchJson('/api/priser')
-        setAllProducts(Array.isArray(json) ? json : [])
-      } catch (e) {
-        console.error('Failed to fetch products:', e)
-        setError('Kunne ikke hente produkter. Prøv igjen.')
-      }
-      setLoading(false)
-    }
-    load()
-  }, [])
 
   const retailers = useMemo(() => deriveRetailers(allProducts), [allProducts])
 
@@ -108,18 +95,7 @@ export default function SammenlignPage() {
       </div>
 
       <div className="compare-search-section">
-        <div className="search-wrap compare-search-wrap">
-          <span className="search-icon">&#x1F50D;</span>
-          <input
-            className="search-input"
-            type="search"
-            aria-label="Søk"
-            placeholder="Søk etter produkt, merke eller varenr..."
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            disabled={loading}
-          />
-        </div>
+        <SearchField className="compare-search-wrap" value={search} onChange={setSearch} disabled={loading} placeholder="Søk etter produkt, merke eller varenr..." />
         {searchResults.length > 0 && (
           <div className="compare-dropdown">
             {searchResults.map(p => (
@@ -191,6 +167,7 @@ export default function SammenlignPage() {
                 {basket.map(row => {
                   const prices = retailers.map(r => row[r.key]).filter(v => v != null).map(Number)
                   const min = prices.length ? Math.min(...prices) : null
+                  const outliers = priceOutliers(row, retailers.map(r => r.key))
 
                   return (
                     <tr key={row.id}>
@@ -204,6 +181,7 @@ export default function SammenlignPage() {
                         const isMin = val != null && Number(val) === min && prices.length > 1
                         return (
                           <td key={r.key} className="td-price" data-label={r.label}>
+                            {outliers.includes(r.key) && <OutlierMark />}
                             {val == null ? (
                               <span className="price-null">—</span>
                             ) : (
@@ -255,18 +233,10 @@ export default function SammenlignPage() {
         </>
       )}
 
-      {error && !loading && (
-        <div className="empty">
-          <div className="empty-icon">&#9888;</div>
-          <div className="empty-text">{error}</div>
-        </div>
-      )}
+      {error && !loading && <Message error title={error} action={{ label: 'Prøv igjen', onClick: retry }} />}
 
       {!error && !loading && basket.length === 0 && (
-        <div className="empty">
-          <div className="empty-icon">&#128722;</div>
-          <div className="empty-text">Søk og legg til produkter for å sammenligne totalpriser mellom apotekene</div>
-        </div>
+        <Message title="Handlekurven er tom">Søk etter et produkt over for å legge det til.</Message>
       )}
 
       {loading && (

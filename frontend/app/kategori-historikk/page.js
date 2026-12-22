@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
+import { useState, useMemo } from 'react'
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
   ResponsiveContainer,
@@ -8,12 +8,13 @@ import { CHART_ANIM, PRICE_DOMAIN } from '@/lib/chartTheme'
 import Header from '@/components/Header'
 import Footer from '@/components/Footer'
 import { ChartSkeleton } from '@/components/Skeleton'
-import { fetchJson } from '@/lib/fetchJson'
 import { deriveRetailers } from '@/lib/retailers'
 import { fmt, fmtDate, fmtDateShort } from '@/lib/format'
 import CategoryFilter from '@/components/CategoryFilter'
 import { ALL, CAT_CLASS, NO_FILTER, setLevel } from '@/lib/categories'
 import { useLastUpdated } from '@/lib/useLastUpdated'
+import { useJsonRows } from '@/lib/useJsonRows'
+import Message from '@/components/Message'
 
 const TIME_RANGES = [
   { label: '7 dager', value: 7 },
@@ -47,23 +48,13 @@ function CategoryTooltip({ active, payload, label }) {
 }
 
 export default function KategoriHistorikkPage() {
-  const [data, setData]                       = useState([])
-  const [loading, setLoading]                 = useState(true)
-  const [error, setError]                     = useState(null)
-  const [tableNotFound, setTableNotFound]     = useState(false)
-  const [dager, setDager]                     = useState(90)
+  const [dager, setDager]                     = useState(30)
   const [retailerKey, setRetailerKey]         = useState('snitt')
   const [hiddenCategories, setHiddenCategories] = useState(() => new Set())
   // Grenen av kategoritreet som vises: ingenting valgt gir de seks
   // kategoriene, en kategori gir gruppene på nivå 1, og nivå 1 gir nivå 2.
   const [branch, setBranch]                   = useState(NO_FILTER)
-  const [tree, setTree]                       = useState([])
-
-  useEffect(() => {
-    fetchJson('/api/produkter')
-      .catch(() => [])
-      .then(json => setTree(Array.isArray(json) ? json : []))
-  }, [])
+  const { rows: tree }                        = useJsonRows('/api/produkter')
 
   function changeBranch(next) {
     // Nivå 2 er det dypeste som vises som grupper, så det kan ikke velges.
@@ -73,41 +64,13 @@ export default function KategoriHistorikkPage() {
 
   const lastUpdated = useLastUpdated()
 
-  // Hindrer at et tregt svar for en tidligere valgt periode overskriver nyere data
-  const requestId = useRef(0)
-
-  const fetchData = useCallback(async () => {
-    const id = ++requestId.current
-    const isStale = () => id !== requestId.current
-    setLoading(true)
-    setError(null)
-    setTableNotFound(false)
-    try {
-      const params = new URLSearchParams()
-      params.set('dager', String(dager))
-      if (branch.kategori !== ALL) params.set('kategori', branch.kategori)
-      if (branch.niva1 !== ALL) params.set('niva1', branch.niva1)
-      const json = await fetchJson(`/api/kategori-historikk?${params}`)
-      if (isStale()) return
-      if (json?.code === 'TABLE_NOT_FOUND') {
-        setTableNotFound(true)
-        setData([])
-      } else if (Array.isArray(json)) {
-        setData(json)
-      } else {
-        setError(json?.error || 'Kunne ikke hente data')
-        setData([])
-      }
-    } catch (e) {
-      if (isStale()) return
-      console.error(e)
-      setError('Kunne ikke hente data. Prøv igjen.')
-      setData([])
-    }
-    setLoading(false)
+  const url = useMemo(() => {
+    const params = new URLSearchParams({ dager: String(dager) })
+    if (branch.kategori !== ALL) params.set('kategori', branch.kategori)
+    if (branch.niva1 !== ALL) params.set('niva1', branch.niva1)
+    return `/api/kategori-historikk?${params}`
   }, [dager, branch.kategori, branch.niva1])
-
-  useEffect(() => { fetchData() }, [fetchData])
+  const { rows: data, loading, error, code, retry } = useJsonRows(url)
 
   const retailers = useMemo(() => deriveRetailers(data), [data])
 
@@ -257,6 +220,7 @@ export default function KategoriHistorikkPage() {
           {TIME_RANGES.map(r => (
             <button
               key={r.value}
+              aria-pressed={dager === r.value}
               className={`tab ${dager === r.value ? 'active' : ''}`}
               onClick={() => setDager(r.value)}
             >
@@ -266,6 +230,7 @@ export default function KategoriHistorikkPage() {
         </div>
         <select
           className="brand-select"
+          aria-label="Apotek"
           value={retailerKey}
           onChange={e => setRetailerKey(e.target.value)}
         >
@@ -304,6 +269,7 @@ export default function KategoriHistorikkPage() {
                         }
                       : undefined
                   }
+                  aria-pressed={!hidden}
                   onClick={() => toggleCategoryVisibility(cat)}
                   title={hidden ? `Vis ${cat}` : `Skjul ${cat}`}
                 >
@@ -318,26 +284,15 @@ export default function KategoriHistorikkPage() {
       {loading ? (
         <ChartSkeleton count={1} height={380} />
       ) : error ? (
-        <div className="empty">
-          <div className="empty-icon">&#9888;</div>
-          <div className="empty-text">{error}</div>
-          <button className="tab active" style={{ marginTop: '1rem' }} onClick={fetchData}>
-            Prøv igjen
-          </button>
-        </div>
-      ) : tableNotFound ? (
-        <div className="empty">
-          <div className="empty-icon">&#128202;</div>
-          <div className="empty-text">Prishistorikk er ikke tilgjengelig ennå</div>
-          <p style={{ color: 'var(--text-muted)', fontSize: '0.75rem', marginTop: '0.5rem', maxWidth: 420 }}>
-            Historiske prisdata vil vises her når data er tilgjengelig.
-          </p>
-        </div>
+        <Message
+          error
+          title={error}
+          action={code === 'TIMEOUT' && dager !== 30
+            ? { label: 'Vis 30 dager', onClick: () => setDager(30) }
+            : { label: 'Prøv igjen', onClick: retry }}
+        />
       ) : categories.length === 0 ? (
-        <div className="empty">
-          <div className="empty-icon">&#9678;</div>
-          <div className="empty-text">Ingen data å vise for valgt periode</div>
-        </div>
+        <Message title="Ingen priser i perioden">Prøv en lengre periode eller en annen kategori.</Message>
       ) : (
         <>
           {/* Per-category summary cards */}
@@ -374,32 +329,30 @@ export default function KategoriHistorikkPage() {
             <div className="chart-card chart-card-wide">
               <h3 className="chart-title">Prisutvikling per kategori</h3>
               <p className="chart-desc">
-                Snittpris ({activeRetailerLabel.toLowerCase()}) over tid — klikk på kategori for å skjule
+                {retailerKey === 'snitt' ? 'Snittpris på tvers av apotekene' : `Snittpris hos ${activeRetailerLabel}`}. Klikk på en kategori over for å skjule den.
               </p>
               {compareChart.length === 0 ? (
-                <div className="empty" style={{ padding: '3rem' }}>
-                  <div className="empty-text">Ingen data for valgt apotek</div>
-                </div>
+                <Message compact title="Ingen priser for valgt apotek" />
               ) : (
                 <ResponsiveContainer width="100%" height={380}>
                   <LineChart data={compareChart} margin={{ top: 10, right: 20, left: 0, bottom: 5 }}>
                     <CartesianGrid stroke="var(--karo-gridline)" strokeWidth={0.75} />
                     <XAxis
                       dataKey="dato"
-                      tick={{ fontSize: 10, fontFamily: 'inherit' }}
+                      tick={{ fontSize: 12, fontFamily: 'inherit' }}
                       axisLine={false}
                       tickLine={false}
                       tickFormatter={fmtDateShort}
                     />
                     <YAxis
-                      tick={{ fontSize: 11, fontFamily: 'inherit' }}
+                      tick={{ fontSize: 12, fontFamily: 'inherit' }}
                       axisLine={false}
                       tickLine={false}
                       width={55}
                       tickFormatter={v => `${v} kr`}
                     />
                     <Tooltip content={<CategoryTooltip />} />
-                    <Legend wrapperStyle={{ fontSize: '0.75rem', fontFamily: 'inherit' }} />
+                    <Legend wrapperStyle={{ fontSize: '0.8rem', fontFamily: 'inherit' }} />
                     {visibleCategories.map(cat => (
                       <Line
                         {...CHART_ANIM}
@@ -418,7 +371,7 @@ export default function KategoriHistorikkPage() {
                 </ResponsiveContainer>
               )}
               {onlyOneDate && (
-                <p style={{ color: 'var(--text-muted)', fontSize: '0.75rem', marginTop: '0.75rem', textAlign: 'center' }}>
+                <p style={{ color: 'var(--text-muted)', fontSize: '0.8rem', marginTop: '0.75rem', textAlign: 'center' }}>
                   Kun ett datapunkt tilgjengelig — historiske data vil bygges opp over tid.
                 </p>
               )}
@@ -441,13 +394,13 @@ export default function KategoriHistorikkPage() {
                       <CartesianGrid stroke="var(--karo-gridline)" strokeWidth={0.75} />
                       <XAxis
                         dataKey="dato"
-                        tick={{ fontSize: 10, fontFamily: 'inherit' }}
+                        tick={{ fontSize: 12, fontFamily: 'inherit' }}
                         axisLine={false}
                         tickLine={false}
                         tickFormatter={fmtDateShort}
                       />
                       <YAxis
-                        tick={{ fontSize: 10, fontFamily: 'inherit' }}
+                        tick={{ fontSize: 12, fontFamily: 'inherit' }}
                         axisLine={false}
                         tickLine={false}
                         width={45}
@@ -479,7 +432,7 @@ export default function KategoriHistorikkPage() {
           {/* Summary table */}
           <div className="table-wrap">
             <h3 className="chart-title" style={{ marginBottom: '0.5rem' }}>Oppsummering</h3>
-            <p className="chart-desc">Prisutvikling for {activeRetailerLabel.toLowerCase()} i valgt periode</p>
+            <p className="chart-desc">{retailerKey === 'snitt' ? 'Prisutvikling på tvers av apotekene' : `Prisutvikling hos ${activeRetailerLabel}`} i valgt periode</p>
             <table>
               <thead>
                 <tr>

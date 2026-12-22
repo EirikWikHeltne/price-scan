@@ -1,14 +1,18 @@
 import { getSupabase } from '@/lib/supabaseServer'
-import { CACHE_HEADERS } from '@/lib/cacheHeaders'
+import { databaseError, missingConfig } from '@/lib/apiError'
 
 export const dynamic = 'force-dynamic'
+
+// Dette svaret avgjør hvilken versjon av prisene nettleseren ber om (se
+// lib/fetchJson.js), så det caches bare et øyeblikk.
+const HEADERS = { 'Cache-Control': 'public, max-age=0, s-maxage=60, stale-while-revalidate=60' }
 
 export async function GET() {
   let supabase
   try {
     supabase = getSupabase()
   } catch {
-    return Response.json({ error: 'Server misconfiguration' }, { status: 500 })
+    return missingConfig()
   }
 
   // Nyeste skanning leses rett fra priser-tabellen, der scraped_at er
@@ -20,8 +24,12 @@ export async function GET() {
     .order('scraped_at', { ascending: false })
     .limit(1)
 
-  if (error) console.error('Supabase error:', error)
+  if (error) return databaseError(error)
 
-  const dato = data?.[0]?.scraped_at?.slice(0, 10) ?? null
-  return Response.json({ dato }, { headers: CACHE_HEADERS })
+  const sist = data?.[0]?.scraped_at ?? null
+  return Response.json(
+    // Minuttet holder: nattjobben lagrer prisene i noen få større bolker.
+    { dato: sist?.slice(0, 10) ?? null, versjon: sist?.slice(0, 16) ?? null },
+    { headers: HEADERS }
+  )
 }

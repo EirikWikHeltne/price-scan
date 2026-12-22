@@ -1,5 +1,6 @@
 'use client'
 import { useEffect } from 'react'
+import Message from '@/components/Message'
 
 export default function GlobalError({ error, reset }) {
   useEffect(() => {
@@ -8,16 +9,9 @@ export default function GlobalError({ error, reset }) {
 
   return (
     <div className="app">
-      <div className="empty" style={{ padding: '4rem' }}>
-        <div className="empty-icon">&#9888;</div>
-        <div className="empty-text">Noe gikk galt</div>
-        <p style={{ color: 'var(--text-muted)', fontSize: '0.8rem', marginTop: '0.75rem', maxWidth: 420, textAlign: 'center' }}>
-          En uventet feil oppstod. Prøv å laste siden på nytt.
-        </p>
-        <button className="tab active" style={{ marginTop: '1.25rem' }} onClick={() => reset()}>
-          Prøv igjen
-        </button>
-      </div>
+      <Message error title="Siden kunne ikke vises" action={{ label: 'Prøv igjen', onClick: () => reset() }}>
+        En uventet feil oppstod. Last siden på nytt hvis det skjer igjen.
+      </Message>
     </div>
   )
 }

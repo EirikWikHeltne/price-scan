@@ -1,6 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { matchesSearch } from '../lib/search.js'
+import { matchesSearch, toSearchTerm } from '../lib/search.js'
+import { priceOutliers } from '../lib/outliers.js'
+import { readFilters, writeFilters } from '../lib/urlFilters.js'
+import { databaseError } from '../lib/apiError.js'
+import { fetchJson } from '../lib/fetchJson.js'
 import { compareValues } from '../lib/sort.js'
 import { weekMeta } from '../lib/isoWeek.js'
 import { parseDager } from '../lib/parseDager.js'
@@ -323,4 +327,56 @@ test('spreadBuckets counts dearest vs cheapest gaps', () => {
   assert.deepEqual(s.grupper.map(g => g.antall), [1, 1, 0, 0, 1])
   assert.equal(isKaro({ segment: 'Karo' }), true)
   assert.equal(isKaro({ segment: 'Andre' }), false)
+})
+
+test('priceOutliers flags the price that is far from the others', () => {
+  const keys = ['a', 'b', 'c', 'd']
+  assert.deepEqual(priceOutliers({ a: 100, b: 110, c: 899, d: 105 }, keys), ['c'])
+  assert.deepEqual(priceOutliers({ a: 100, b: 110, c: 20 }, keys), ['c'])
+  assert.deepEqual(priceOutliers({ a: 100, b: 120, c: 200 }, keys), [])
+  // To priser: ingen måte å vite hvem som avviker
+  assert.deepEqual(priceOutliers({ a: 100, b: 900 }, keys), [])
+  assert.deepEqual(priceOutliers(null, keys), [])
+})
+
+test('filters survive a round trip through the address', () => {
+  const defaults = { sok: '', kategori: 'alle' }
+  const url = writeFilters('?annet=1', { sok: 'krem & såpe', kategori: 'alle' }, defaults)
+  assert.equal(new URLSearchParams(url).get('annet'), '1')
+  assert.equal(new URLSearchParams(url).has('kategori'), false)
+  assert.deepEqual(readFilters(url, defaults), { sok: 'krem & såpe', kategori: 'alle' })
+  assert.equal(writeFilters('?sok=x', defaults, defaults), '')
+})
+
+test('toSearchTerm removes characters with a meaning in PostgREST filters', () => {
+  assert.equal(toSearchTerm(' foot,cream(50%) '), 'footcream50')
+  assert.equal(toSearchTerm('%%'), '')
+  assert.equal(toSearchTerm(undefined), '')
+})
+
+test('databaseError reports a timeout with a code and is never cached', async t => {
+  t.mock.method(console, 'error', () => {})
+  const timeout = databaseError({ code: '57014', message: 'canceling statement' })
+  assert.equal(timeout.status, 504)
+  assert.equal(timeout.headers.get('cache-control'), 'no-store')
+  assert.equal((await timeout.json()).code, 'TIMEOUT')
+
+  const other = databaseError({ code: 'XX000', message: 'secret detail' })
+  assert.equal(other.status, 500)
+  assert.equal(JSON.stringify(await other.json()).includes('secret'), false)
+})
+
+test('fetchJson adds the price version to the address and does not cache failures', async t => {
+  const calls = []
+  let fail = true
+  t.mock.method(globalThis, 'fetch', async url => {
+    calls.push(url)
+    if (url === '/api/siste-oppdatering') return Response.json({ versjon: 'v 1' })
+    return fail ? Response.json({ error: 'x' }, { status: 500 }) : Response.json([1])
+  })
+  await assert.rejects(fetchJson('/api/priser?a=1'))
+  fail = false
+  assert.deepEqual(await fetchJson('/api/priser?a=1'), [1])
+  assert.deepEqual(await fetchJson('/api/priser?a=1'), [1])
+  assert.deepEqual(calls, ['/api/siste-oppdatering', '/api/priser?a=1&v=v%201', '/api/priser?a=1&v=v%201'])
 })
