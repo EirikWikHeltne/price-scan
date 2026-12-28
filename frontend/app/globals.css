@@ -450,6 +450,8 @@ td { padding: 0.6rem 0.75rem; font-size: 0.92rem; vertical-align: middle; }
 /* ---- FOOTER ---- */
 .footer { padding: 1rem 2rem; border-top: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: 1.5rem; font-size: 0.8rem; color: var(--text-muted); background: var(--surface); }
 .footer-right { display: flex; align-items: center; gap: 1.5rem; }
+.footer-link { font: inherit; color: inherit; background: none; border: 0; padding: 0.25rem 0; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.footer-link:hover { color: var(--text); }
 .footer-logo { display: block; height: 22px; width: auto; }
 
 /* ---- CHARTS ---- */
@@ -1008,6 +1010,30 @@ thead .ukesnitt-prodcol { z-index: 3; }
 .ukesnitt-delta.up { color: var(--red); }
 
 /* Respekter brukere som har slått av animasjoner i operativsystemet */
+/* ---- SAMTYKKE TIL INFORMASJONSKAPSLER ---- */
+.cookie-banner {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 90;
+  display: flex; align-items: center; justify-content: space-between; gap: 1.5rem 3rem;
+  padding: 1.25rem 2rem; background: var(--karo-peach-tint-3); border-top: 2px solid var(--karo-navy);
+  font-size: 0.93rem; line-height: 1.5;
+}
+.cookie-text { max-width: 72ch; }
+.cookie-title { font-size: 1.1rem; margin-bottom: 0.25rem; }
+.cookie-text a { color: inherit; text-underline-offset: 2px; }
+.cookie-current { margin-top: 0.5rem; font-weight: 500; }
+.cookie-actions { display: flex; gap: 0.75rem; flex-shrink: 0; }
+.cookie-btn {
+  font: inherit; font-weight: 500; min-height: 44px; min-width: 9.5rem; padding: 0.5rem 1.25rem;
+  color: white; background: var(--karo-navy); border: 1px solid var(--karo-navy); cursor: pointer;
+  transition: background-color var(--dur-fast) ease;
+}
+.cookie-btn:hover { background: var(--karo-navy-tint-1); }
+.cookie-btn:active { transform: scale(0.97); }
+@media (max-width: 768px) {
+  .cookie-banner { flex-direction: column; align-items: stretch; padding: 1rem; font-size: 0.86rem; }
+  .cookie-btn { flex: 1; min-width: 0; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

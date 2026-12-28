@@ -13,6 +13,7 @@ import { deriveRetailers } from '../lib/retailers.js'
 import { fetchAllRows } from '../lib/fetchAllRows.js'
 import { buildWeekly } from '../lib/ukesnitt.js'
 import { branchArgs } from '../lib/branchArgs.js'
+import { CONSENT_DAYS, parseConsent, serializeConsent, analyticsCookieNames, cookieDomains } from '../lib/consent.js'
 import {
   NO_FILTER, setLevel, matchesLevels, levelOptions, categoryPath, isSunCare,
 } from '../lib/categories.js'
@@ -379,4 +380,24 @@ test('fetchJson adds the price version to the address and does not cache failure
   assert.deepEqual(await fetchJson('/api/priser?a=1'), [1])
   assert.deepEqual(await fetchJson('/api/priser?a=1'), [1])
   assert.deepEqual(calls, ['/api/siste-oppdatering', '/api/priser?a=1&v=v%201', '/api/priser?a=1&v=v%201'])
+})
+
+test('parseConsent returns the saved choice until it expires', () => {
+  const day = 24 * 60 * 60 * 1000
+  assert.equal(parseConsent(serializeConsent('ja', 0), day), 'ja')
+  assert.equal(parseConsent(serializeConsent('nei', 0), day), 'nei')
+  assert.equal(parseConsent(serializeConsent('ja', 0), CONSENT_DAYS * day), null)
+})
+
+test('parseConsent treats missing or broken values as no choice', () => {
+  for (const raw of [null, '', 'ja', '{}', 'null', '{"valg":"ja"}', '{"valg":"kanskje","tid":0}']) {
+    assert.equal(parseConsent(raw, 1), null)
+  }
+})
+
+test('analytics cookies are found on every domain they may be set on', () => {
+  assert.deepEqual(analyticsCookieNames('a=1; _ga=GA1.1; _ga_MDM0MH6V4G=GS2; _gat=x'), ['_ga', '_ga_MDM0MH6V4G'])
+  assert.deepEqual(analyticsCookieNames(''), [])
+  assert.deepEqual(cookieDomains('priser.karo.no'), ['priser.karo.no', 'karo.no'])
+  assert.deepEqual(cookieDomains('localhost'), [])
 })
