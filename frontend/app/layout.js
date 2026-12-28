@@ -1,4 +1,5 @@
 import { Figtree } from 'next/font/google'
+import CookieConsent from '@/components/CookieConsent'
 import './globals.css'
 
 // Karos profilfont er Euclid Circular A (se --font-body i globals.css). Den er
@@ -40,7 +41,10 @@ export const viewport = { themeColor: '#110B36' }
 export default function RootLayout({ children }) {
   return (
     <html lang="nb" className={fallbackFont.variable}>
-      <body>{children}</body>
+      <body>
+        <CookieConsent track={process.env.VERCEL_ENV === 'production'} />
+        {children}
+      </body>
     </html>
   )
 }

@@ -1,12 +1,15 @@
-// Siden henter bare fra seg selv, så alt annet kan sperres. 'unsafe-inline'
+// Google Analytics hentes etter samtykke (se components/CookieConsent.js).
+const analytics = 'https://*.googletagmanager.com https://*.google-analytics.com'
+
+// Ellers henter siden bare fra seg selv, så alt annet kan sperres. 'unsafe-inline'
 // må til for Next.js sine egne oppstartsskript og for style-attributter.
 const csp = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === 'development' ? " 'unsafe-eval'" : ''}`,
+  `script-src 'self' 'unsafe-inline' https://*.googletagmanager.com${process.env.NODE_ENV === 'development' ? " 'unsafe-eval'" : ''}`,
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
+  `img-src 'self' data: blob: ${analytics}`,
   "font-src 'self'",
-  "connect-src 'self'",
+  `connect-src 'self' ${analytics} https://*.analytics.google.com`,
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
